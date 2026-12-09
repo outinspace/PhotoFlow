@@ -18,7 +18,9 @@ def main() -> int:
     try:
         return _main()
     except Exception:
-        launchd.report_failure(traceback.format_exc())
+        # The traceback still reaches the log; the note is only for real faults.
+        if launchd.network_state() == launchd.OK:
+            launchd.report_failure(traceback.format_exc())
         raise
 
 
@@ -63,6 +65,17 @@ def _main() -> int:
             print(error, file=sys.stderr)
             return 2
 
+    # Before anything touches the bucket: a Mac that has just woken may not have
+    # rejoined Wi-Fi yet, and one tethered to a phone must not download at all.
+    # Neither is a failure, so neither opens the failure note.
+    network = launchd.wait_for_network(config.endpoint_url)
+    if network == launchd.HOTSPOT:
+        print("On a phone hotspot; not downloading. Will try again at the next run.", flush=True)
+        return 0
+    if network == launchd.OFFLINE:
+        print("No usable network connection; not running. Will try again at the next run.", flush=True)
+        return 0
+
     storage = S3Storage(config, workers=arguments.workers)
 
     # Only asks when something is wrong and there is a terminal to answer from.
@@ -78,8 +91,12 @@ def _main() -> int:
     while True:
         # Checked per batch, so a run that began at home stops at the next batch
         # boundary once the Mac is tethered, and the next scheduled run resumes.
-        if launchd.on_hotspot():
+        network = launchd.network_state()
+        if network == launchd.HOTSPOT:
             print("On a phone hotspot; not downloading. Will try again at the next run.", flush=True)
+            break
+        if network == launchd.OFFLINE:
+            print("Network connection lost; stopping. Will try again at the next run.", flush=True)
             break
 
         batch += 1
@@ -101,12 +118,22 @@ def _main() -> int:
         if failed or not context.more_waiting:
             break
 
+    # A batch that failed because the lid closed or Wi-Fi dropped is not a fault
+    # in the photos or the code; the next run picks up where this one stopped.
+    if failed and not _network_usable(config):
+        print("The network went away during the run; will try again at the next run.", flush=True)
+        return 0
+
     _ping_healthcheck(config, ok=not failed)
 
     if failed:
         launchd.report_failure("\n".join(f"{r.name}: {r.error}" for r in failed), config.bucket)
 
     return 1 if failed else 0
+
+
+def _network_usable(config) -> bool:
+    return launchd.network_state() == launchd.OK and launchd.endpoint_reachable(config.endpoint_url)
 
 
 def _print_summary(results) -> None:

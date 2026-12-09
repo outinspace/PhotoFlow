@@ -13,9 +13,12 @@ import os
 import plistlib
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # One agent per bucket, so a Mac can process several libraries. Bucket names are
 # limited to letters, digits, dots and dashes, which are safe in a label and a path.
@@ -125,27 +128,109 @@ def plist(bucket: str, hour: int, minute: int) -> dict:
 # An iPhone Personal Hotspot always hands out 172.20.10.0/28 with the phone at .1,
 # over Wi-Fi, USB and Bluetooth alike.
 HOTSPOT_GATEWAY = "172.20.10.1"
+# An Android phone sharing its connection puts this text in the DHCP vendor option
+# (43) of every lease it hands out.
+ANDROID_METERED = b"ANDROID_METERED"
+
+# After waking, Wi-Fi can take a minute or more to rejoin a known network. A run
+# waits this long for a usable connection before giving up quietly until the next
+# scheduled run.
+NETWORK_WAIT_SECONDS = 15 * 60
+NETWORK_POLL_SECONDS = 30
+
+OK, HOTSPOT, OFFLINE = "ok", "hotspot", "offline"
 
 
-def on_hotspot(route_output: str | None = None) -> bool:
-    """True when this Mac is tethered to an iPhone, so a batch of originals should
-    not be pulled over a phone plan.
+def classify_network(route_output: str, dhcp_packet: str = "") -> str:
+    """OK, HOTSPOT or OFFLINE, from `route -n get default` and `ipconfig getpacket`
+    for the default route's interface."""
+    fields = {}
+    for line in route_output.splitlines():
+        key, _, value = line.strip().partition(":")
+        fields[key.strip()] = value.strip()
 
-    ponytail: iPhone only. Android hotspots use varying private ranges; asking
-    Network.framework whether the path is "expensive" would catch them all.
+    gateway, interface = fields.get("gateway"), fields.get("interface")
+    if not gateway or not interface:
+        return OFFLINE
+    if gateway == HOTSPOT_GATEWAY or _android_metered(dhcp_packet):
+        return HOTSPOT
+    return OK
+
+
+def _android_metered(dhcp_packet: str) -> bool:
+    if ANDROID_METERED.decode() in dhcp_packet:
+        return True
+    # ipconfig may print the option as a hex dump; the marker can span two lines.
+    pairs = re.findall(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?![0-9A-Fa-f])", dhcp_packet)
+    return ANDROID_METERED in bytes.fromhex("".join(pairs))
+
+
+def network_state() -> str:
+    """Whether this Mac is on a network the worker may download over.
+
+    Fails closed: when the route cannot be read, the answer is OFFLINE, so nothing
+    is downloaded over a connection that could not be checked. Off macOS (GitHub
+    Actions) there is no phone plan to protect, so the answer is OK.
     """
-    if route_output is None:
-        if sys.platform != "darwin":
-            return False
-        try:
-            route_output = subprocess.run(
-                ["route", "-n", "get", "default"], capture_output=True, text=True, timeout=5
-            ).stdout
-        except Exception:
-            return False
-    return any(
-        line.strip() == f"gateway: {HOTSPOT_GATEWAY}" for line in route_output.splitlines()
+    if sys.platform != "darwin":
+        return OK
+    try:
+        route_output = _run(["route", "-n", "get", "default"])
+    except Exception:
+        return OFFLINE
+    interface = next(
+        (line.split(":", 1)[1].strip() for line in route_output.splitlines()
+         if line.strip().startswith("interface:")),
+        None,
     )
+    try:
+        dhcp_packet = _run(["ipconfig", "getpacket", interface]) if interface else ""
+    except Exception:
+        dhcp_packet = ""
+    return classify_network(route_output, dhcp_packet)
+
+
+def endpoint_reachable(endpoint_url: str, timeout: float = 10) -> bool:
+    """True when a TCP connection to the bucket's endpoint opens: the name resolves
+    and something answers, which a laptop still joining Wi-Fi cannot do."""
+    parts = urlsplit(endpoint_url)
+    port = parts.port or (80 if parts.scheme == "http" else 443)
+    try:
+        with socket.create_connection((parts.hostname, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_for_network(
+    endpoint_url: str,
+    wait: float = NETWORK_WAIT_SECONDS,
+    poll: float = NETWORK_POLL_SECONDS,
+    state=network_state,
+    reachable=endpoint_reachable,
+    sleep=time.sleep,
+    clock=time.monotonic,
+) -> str:
+    """OK once the network is usable; HOTSPOT straight away on a phone; OFFLINE
+    if neither has happened after `wait` seconds."""
+    deadline = clock() + wait
+    announced = False
+    while True:
+        current = state()
+        if current == HOTSPOT:
+            return HOTSPOT
+        if current == OK and reachable(endpoint_url):
+            return OK
+        if clock() >= deadline:
+            return OFFLINE
+        if not announced:
+            print(f"Waiting up to {wait / 60:.0f} minutes for a network connection...", flush=True)
+            announced = True
+        sleep(poll)
+
+
+def _run(command: list[str]) -> str:
+    return subprocess.run(command, capture_output=True, text=True, timeout=5, check=True).stdout
 
 
 def report_failure(reason: str, bucket: str | None = None) -> None:
