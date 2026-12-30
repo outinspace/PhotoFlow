@@ -1,12 +1,18 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useRef, useCallback } from 'react';
 import { useItems } from '../api/useItems';
 import { subYears, subDays, addDays, subMonths, addMonths, isWithinInterval, startOfDay, endOfDay, parseISO } from 'date-fns';
 import ItemPreview from '../gallery/item.preview';
+import { itemIdAfterRemoval, usePreviewItem } from '../gallery/use.preview.item';
 import { ItemStack } from './item.stack';
 
 export const OneYearAgoToday = () => {
     const { data: libraryItems } = useItems();
-    const [previewItemIndex, setPreviewItemIndex] = useState<number | null>(null);
+    const { previewItemId, setPreviewItemId } = usePreviewItem(false);
+
+    // Each photo keeps its random place for as long as the page is open. The library is
+    // rebuilt after every favorite and delete, and a fresh shuffle each time would swap
+    // the photo being looked at for another.
+    const shuffleOrder = useRef(new Map<number, number>());
 
     const matchingItems = useMemo(() => {
         if (!libraryItems) return [];
@@ -43,35 +49,20 @@ export const OneYearAgoToday = () => {
         }
 
         // Randomize order
-        const shuffled = [...items];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        const order = shuffleOrder.current;
+        for (const item of items) {
+            if (!order.has(item.itemId)) {
+                order.set(item.itemId, Math.random());
+            }
         }
-        return shuffled;
+        return [...items].sort((a, b) => order.get(a.itemId)! - order.get(b.itemId)!);
     }, [libraryItems]);
 
-    const handleClick = useCallback((currentIndex: number) => {
-        if (matchingItems.length > 0) {
-            setPreviewItemIndex(currentIndex);
-        }
-    }, [matchingItems.length]);
+    const previewItemIndex = matchingItems.findIndex(item => item.itemId === previewItemId);
 
-    const handleClosePreview = useCallback(() => {
-        setPreviewItemIndex(null);
-    }, []);
-
-    const handleMoveNext = useCallback(() => {
-        if (previewItemIndex === null) return;
-        const newIndex = previewItemIndex >= matchingItems.length - 1 ? 0 : previewItemIndex + 1;
-        setPreviewItemIndex(newIndex);
-    }, [previewItemIndex, matchingItems.length]);
-
-    const handleMovePrevious = useCallback(() => {
-        if (previewItemIndex === null) return;
-        const newIndex = previewItemIndex === 0 ? matchingItems.length - 1 : previewItemIndex - 1;
-        setPreviewItemIndex(newIndex);
-    }, [previewItemIndex, matchingItems.length]);
+    const showItemAt = useCallback((index: number) => {
+        setPreviewItemId(matchingItems[index]?.itemId ?? null);
+    }, [matchingItems, setPreviewItemId]);
 
     if (matchingItems.length === 0) {
         return null;
@@ -84,20 +75,21 @@ export const OneYearAgoToday = () => {
                 <div className="px-4">
                     <ItemStack
                         items={matchingItems} 
-                        onClick={handleClick} 
+                        onClick={showItemAt} 
                         fullWidth
                         animate
                     />
                 </div>
             </div>
-            {previewItemIndex !== null && (
+            {previewItemIndex >= 0 && (
                 <ItemPreview
                     items={matchingItems}
                     itemIndex={previewItemIndex}
                     albumId={null}
-                    onMoveNext={handleMoveNext}
-                    onMovePrevious={handleMovePrevious}
-                    onClose={handleClosePreview}
+                    onMoveNext={() => showItemAt((previewItemIndex + 1) % matchingItems.length)}
+                    onMovePrevious={() => showItemAt((previewItemIndex || matchingItems.length) - 1)}
+                    onClose={() => setPreviewItemId(null)}
+                    onItemRemoved={() => setPreviewItemId(itemIdAfterRemoval(matchingItems, previewItemIndex))}
                 />
             )}
         </>

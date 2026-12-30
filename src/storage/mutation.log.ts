@@ -1,7 +1,7 @@
 import { queryClient } from '../app';
 import * as keys from './keys';
 import { writeJson } from './bucket';
-import { DeviceLog, MergedState, OperationInput } from './mutations';
+import { DeviceLog, mergedStateFrom, MergedState, OperationInput } from './mutations';
 
 // This device's log. It is written locally first so the UI updates instantly and
 // survives being offline, then pushed to the bucket shortly after. Only this
@@ -136,9 +136,13 @@ export const pruneCompactedOperations = (state: MergedState) => {
     void writeJson(keys.deviceLog(log.deviceId), { ...log, ops: remaining }).catch(() => undefined);
 };
 
-// Mutations change what the gallery shows, so the merged view is rebuilt from the
-// local log immediately rather than waiting for the next sync.
+// Mutations change what the gallery shows, so this device's log is merged into the
+// view already on hand straight away, and the bucket is read again behind it. Waiting
+// for that read would leave a deleted photo on screen until it came back, and there
+// for good with no connection.
 export const invalidateAfterMutation = () => {
+    queryClient.setQueryData<MergedState>(['mutations'], state =>
+        state && mergedStateFrom(state, [readLocalLog()]));
     queryClient.invalidateQueries({ queryKey: ['mutations'] });
 };
 

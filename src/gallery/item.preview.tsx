@@ -19,12 +19,15 @@ interface Props {
     onMoveNext?: Function;
     onMovePrevious?: Function;
     onClose?: Function;
+    // Fired when the photo on screen has been deleted, restored or taken out of the
+    // album, so the caller can move on to another one.
+    onItemRemoved?: () => void;
     readonly?: boolean;
 }
 
 const SLIDESHOW_VIDEO_MAX_SECONDS = 15;
 
-const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, readonly }: Props) => {
+const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
     const [showActionMenu, setShowActionMenu] = useState(false);
     const [isAnimating, setIsAnimating] = useState(false);
@@ -272,7 +275,9 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     .filter((i) => i >= 0 && i < items.length)
                     .map((i) => (
                         <animated.div
-                            key={i}
+                            // By photo, not position: removing one shifts every
+                            // position after it, and the photo on screen would reload.
+                            key={items[i].itemId}
                             className='absolute top-0 bottom-0 left-0 right-0'
                             style={{
                                 x: swipeSpring.x.to((val) => {
@@ -362,7 +367,10 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     albumId={albumId}
                     isOpen={showActionMenu}
                     onDismiss={() => setShowActionMenu(false)}
-                    onItemsRemoved={() => onClose?.()}
+                    onItemsRemoved={() => {
+                        setShowActionMenu(false);
+                        onItemRemoved?.();
+                    }}
                     position='bottom'
                     readonly={!!readonly}
                 />

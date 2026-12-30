@@ -15,7 +15,7 @@ import { GridGesture, GridLayout, useGridLayout } from './use.grid.layout';
 import { anchorScrollTop, computeAnchor, useGridAnchor } from './use.grid.anchor';
 import { useGridPinch } from './use.grid.pinch';
 import { useItemSelection } from './use.item.selection';
-import { readPreviewItemId, usePreviewItem } from './use.preview.item';
+import { itemIdAfterRemoval, readPreviewItemId, usePreviewItem } from './use.preview.item';
 import { PREFETCH_AHEAD_ITEMS, setTilesToPrefetch } from '../common/tile.loader';
 import { usePrefetchThumbnails } from '../hooks/use.settings';
 
@@ -376,6 +376,9 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
                     }}
                     onClose={() => {
                         setPreviewItemId(null, true);
+                    }}
+                    onItemRemoved={() => {
+                        setPreviewItemId(itemIdAfterRemoval(items, previewItemIndex), true);
                     }}
                 />
             )}

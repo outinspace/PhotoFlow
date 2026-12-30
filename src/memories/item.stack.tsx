@@ -62,28 +62,31 @@ export const ItemStack = ({ items, onClick, width = '300px', fullWidth = false, 
         return null;
     }
 
+    // The list can shrink while this is on screen, when a photo in it is deleted.
+    const activeIndex = currentImageIndex % items.length;
+
     // Render three images: previous, current, and next (for smooth transitions)
     // Use stable React keys (itemId) so React reuses DOM elements
     const getIndex = (offset: number) => {
         if (items.length === 1) return 0;
-        return (currentImageIndex + offset + items.length) % items.length;
+        return (activeIndex + offset + items.length) % items.length;
     };
 
     const prevIndex = getIndex(-1);
     const nextIndex = getIndex(1);
     const indicesToRender = !animate || items.length === 1
-        ? [currentImageIndex]
-        : [prevIndex, currentImageIndex, nextIndex];
+        ? [activeIndex]
+        : [...new Set([prevIndex, activeIndex, nextIndex])]; // With two photos, previous and next are the same one
 
     return (
         <div 
             className={`relative hover:opacity-90 ${fullWidth ? '' : 'flex-shrink-0'}`}
-            onClick={() => onClick?.(currentImageIndex)}
+            onClick={() => onClick?.(activeIndex)}
         >
             <div className="relative w-full max-w-200 rounded-2xl overflow-hidden bg-black" style={{ aspectRatio: '16/9', width: fullWidth ? '100%' : width }}>
                 {indicesToRender.map((index) => {
                     const item = items[index];
-                    const isActive = index === currentImageIndex;
+                    const isActive = index === activeIndex;
                     const imageFile = item.files.find(_ => _.contentType.startsWith('image'));
 
                     return (

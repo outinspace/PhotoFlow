@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Item } from '../types';
 
 const PREVIEW_PARAM = 'previewItemId';
 
@@ -6,6 +7,12 @@ export const readPreviewItemId = () => {
     const previewItemId = new URLSearchParams(window.location.search).get(PREVIEW_PARAM);
     return previewItemId === null ? null : parseInt(previewItemId, 10);
 };
+
+// Which photo to show once the one being looked at leaves the list: the next one, so
+// going through photos and deleting some keeps moving forward, or the previous one at
+// the end. Null when nothing is left to show.
+export const itemIdAfterRemoval = (items: Pick<Item, 'itemId'>[], index: number): number | null =>
+    (items[index + 1] ?? items[index - 1])?.itemId ?? null;
 
 // Keeps the open photo in the URL so it can be shared and survives a refresh. Opening a photo
 // pushes a history entry, so the back button closes it again; moving between photos and
