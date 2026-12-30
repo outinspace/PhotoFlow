@@ -34,8 +34,10 @@ const cacheVersion = 'v6';
 // every cache event, and each superseded set (one per manifest) was kept and
 // restored on every launch, which is a lot of memory to spend on a phone.
 const neverPersisted = new Set(['search', 'search-vectors']);
+// A failed refresh still holds the last good copy, and by default would be left out,
+// which erases the saved library: opening twice with no connection showed it empty.
 const shouldDehydrateQuery: typeof defaultShouldDehydrateQuery = query =>
-    defaultShouldDehydrateQuery(query) && !neverPersisted.has(query.queryKey[0] as string);
+    query.state.data !== undefined && !neverPersisted.has(query.queryKey[0] as string);
 
 const persister = createIDBPersister('react-query');
 
