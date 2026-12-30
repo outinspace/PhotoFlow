@@ -11,6 +11,8 @@ import { useDrag } from '@use-gesture/react';
 import ItemMedia from './item.media';
 import { useSetFavorite } from '../api/useSetFavorite';
 import { usePhotoAnimations, useSlideshowInterval } from '../hooks/use.settings';
+import { useIsIdle } from '../hooks/use.is.idle';
+import { useWakeLock } from '../hooks/use.wake.lock';
 
 interface Props {
     items: Item[];
@@ -26,6 +28,7 @@ interface Props {
 }
 
 const SLIDESHOW_VIDEO_MAX_SECONDS = 15;
+const SLIDESHOW_CONTROLS_HIDE_MS = 2500;
 
 const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
@@ -36,6 +39,12 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const setFavorite = useSetFavorite();
     const [photoAnimationsEnabled] = usePhotoAnimations();
     const [slideshowSeconds] = useSlideshowInterval();
+
+    useWakeLock(slideshow);
+
+    // The menu lives among the controls, so they stay while it is open.
+    const controlsHidden = useIsIdle(slideshow && !showInfoSheet && !showActionMenu, SLIDESHOW_CONTROLS_HIDE_MS);
+    const controlsClasses = `transition-[opacity,visibility] duration-300 ${controlsHidden ? 'invisible opacity-0' : ''}`;
 
     const item: Item | undefined = items[itemIndex];
 
@@ -258,7 +267,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     return (
         <animated.div
             ref={containerRef}
-            className='fixed top-0 bottom-0 left-0 right-0 flex z-10 bg-black'
+            className={`fixed top-0 bottom-0 left-0 right-0 flex z-10 bg-black ${controlsHidden ? 'cursor-none' : ''}`}
             style={{ opacity: swipeSpring.opacity }}
         >
             {/* An installed iOS app paints the status bar in the colour of a full-width
@@ -295,7 +304,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     ))}
             </div>
             <div
-                className="absolute left-0 top-0 flex z-10 p-3 text-shadow">
+                className={`absolute left-0 top-0 flex z-10 p-3 text-shadow ${controlsClasses}`}>
                 {onClose && (
                     <Xmark
                         onClick={() => onClose?.()}
@@ -316,7 +325,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     </div>
                 </div>
             </div>
-            <div className='absolute top-0 right-0 z-10 flex p-3 text-white'>
+            <div className={`absolute top-0 right-0 z-10 flex p-3 text-white ${controlsClasses}`}>
                 <button
                     onClick={() => setShowInfoSheet(true)}
                     className='ml-3'
