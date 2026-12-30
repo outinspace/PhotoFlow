@@ -3,6 +3,7 @@ import { Item } from '../types';
 import { Catalog } from './catalog';
 import { MergedState } from './mutations';
 import { selectAlbums } from '../api/useAlbums';
+import { applyMutations } from '../api/useItems';
 import { downloadUrl, mediaUrl, writeJson } from './bucket';
 
 // A share link has to work for someone with no credentials and no app config, so
@@ -71,10 +72,14 @@ export const publishAlbumShare = async (albumId: number, secret: string) => {
         throw new Error('Album not found.');
     }
 
+    // Deleting a photo leaves it in its albums, and the catalog knows nothing of
+    // deletions, so both have to be consulted: a share must hold only what the
+    // album shows in the app.
     const itemIds = new Set(album.itemIds);
-    const items = await Promise.all(
-        catalog.items.filter(item => itemIds.has(item.itemId)).map(withSignedMedia)
-    );
+    const albumItems = applyMutations(catalog.items.filter(item => itemIds.has(item.itemId)), mutations)
+        .filter(item => !item.deletedTimeUtc);
+
+    const items = await Promise.all(albumItems.map(withSignedMedia));
 
     const key = albumShareKey(secret);
 

@@ -32,7 +32,7 @@ export const useCatalog = () => useQuery(catalogQuery);
 
 // Applying the overlay produces new objects rather than mutating the cached
 // catalog, so a favourite toggle cannot leave stale flags behind on re-render.
-const applyMutations = (items: Item[], state?: MergedState): Item[] => {
+export const applyMutations = (items: Item[], state?: MergedState): Item[] => {
     if (!state) {
         return items;
     }
