@@ -1,10 +1,11 @@
+import { format } from 'date-fns';
 import { queryClient } from '../app';
 import { Item } from '../types';
 import { Catalog } from './catalog';
 import { MergedState } from './mutations';
 import { selectAlbums } from '../api/useAlbums';
 import { applyMutations } from '../api/useItems';
-import { downloadUrl, mediaUrl, writeJson } from './bucket';
+import { downloadUrl, mediaUrl, signedReadExpiry, writeJson } from './bucket';
 
 // A share link has to work for someone with no credentials and no app config, so
 // each share is written as a standalone JSON document containing everything the
@@ -102,6 +103,10 @@ export const publishItemShare = async (item: Item) => {
 
     return await mediaUrl(key);
 };
+
+// Shown beside every action that makes a link, because nothing about the link
+// itself says that it stops working.
+export const describeLinkExpiry = () => `Expires ${format(signedReadExpiry(), 'MMM d, h:mm a')}`;
 
 const FRAGMENT_KEY = 'd';
 

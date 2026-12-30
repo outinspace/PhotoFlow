@@ -2,6 +2,8 @@ import { animated, useTransition } from '@react-spring/web';
 
 interface Option {
     title: string;
+    // A quieter second line, for something worth knowing before choosing.
+    detail?: string;
     icon: any;
     className?: string;
     onClick: Function;
@@ -82,7 +84,12 @@ export const ActionMenu = ({ isOpen, onDismiss, onActionStarted, position, optio
                                 }}
                             >
                                 <option.icon className='size-5 ml-1 mr-2' />
-                                {option.title}
+                                <div>
+                                    {option.title}
+                                    {option.detail && (
+                                        <div className='text-xs text-slate-500'>{option.detail}</div>
+                                    )}
+                                </div>
                             </div>
                         ))}
                 </animated.div>

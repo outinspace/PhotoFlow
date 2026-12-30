@@ -87,6 +87,15 @@ const SIGNED_READ_TTL_SECONDS = 7 * 24 * 60 * 60;
 // and a fresh service-worker cache entry every time.
 const signingStamp = () => `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}T000000Z`;
 
+/**
+ * When a URL signed now stops working, which is when a link shared now does.
+ *
+ * Counted from the pinned midnight rather than from this moment, so it is between
+ * six and seven days away.
+ */
+export const signedReadExpiry = () =>
+    new Date(new Date().setUTCHours(0, 0, 0, 0) + SIGNED_READ_TTL_SECONDS * 1000);
+
 // Keyed by everything the signature depends on, so rotating a secret or pointing
 // at another bucket cannot serve a URL signed for the old one.
 const signedUrls = new Map<string, string>();

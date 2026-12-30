@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { downloadUrl, presignMediaWith, presignWith } from '../bucket';
+import { downloadUrl, presignMediaWith, presignWith, signedReadExpiry } from '../bucket';
 import { StorageConfig } from '../config';
 
 // The bucket is private, so every read is a presigned GET signed in the browser.
@@ -53,6 +53,13 @@ describe('presigning a read', () => {
         const url = await presignWith(config, 'catalog/manifest.json');
 
         expect(params(url).get('X-Amz-Expires')).toBe('604800');
+    });
+
+    it('reports the moment a URL signed now stops working', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-03T23:45:00Z'));
+
+        expect(signedReadExpiry().toISOString()).toBe('2026-09-10T00:00:00.000Z');
     });
 
     it('keeps a cache-busting version inside the signature', async () => {

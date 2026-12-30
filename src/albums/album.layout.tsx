@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAlbumsWithItems } from "../api/useAlbumsWithItems";
-import { buildShareUrl } from '../storage/sharing';
+import { buildShareUrl, describeLinkExpiry } from '../storage/sharing';
 import { useShareAlbum } from "../api/useShareAlbum";
 import ItemGrid from '../gallery/item.grid';
 import { TopBar } from '../common/top.bar';
@@ -71,12 +71,14 @@ export const AlbumLayout = () => {
     let actionOptions = [
         {
             title: 'Open Public Link',
+            detail: describeLinkExpiry(),
             onClick: () => openPublicLink(),
             visible: true,
             icon: Link
         },
         {
             title: 'Share Public Link',
+            detail: describeLinkExpiry(),
             onClick: () => sharePublicLink(),
             visible: sharingSupported,
             icon: ShareIos

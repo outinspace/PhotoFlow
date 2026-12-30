@@ -8,7 +8,7 @@ import { AddToAlbumModal } from './add.to.album.modal';
 import { CreateAlbumModal } from './create.album.modal';
 import { ActionMenu } from '../common/action.menu';
 import { downloadFiles, shareFiles } from '../common/share.helpers';
-import { buildShareUrl, publishItemShare } from '../storage/sharing';
+import { buildShareUrl, describeLinkExpiry, publishItemShare } from '../storage/sharing';
 import { DeleteItemsModal } from './delete.items.modal';
 import { IS_STANDALONE } from '../common/browser.utils';
 
@@ -108,6 +108,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         },
         {
             title: `Share Public Link`,
+            detail: describeLinkExpiry(),
             visible: items.length === 1 && !readonly && showSharingOptions,
             icon: Link,
             className: '',
@@ -115,6 +116,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         },
         {
             title: `Open Public Link`,
+            detail: describeLinkExpiry(),
             visible: items.length === 1 && !readonly && !showSharingOptions,
             icon: Link,
             className: '',
