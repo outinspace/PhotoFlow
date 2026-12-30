@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { QueryClient, useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useCatalog } from '../api/useItems';
+import { useMutationState } from '../api/useMutationState';
 import { AccessRejected } from '../storage/bucket';
 import { isConfigured } from '../storage/config';
 import { useHeartbeat } from '../storage/heartbeat';
@@ -34,6 +35,7 @@ export const SyncBanner = () => {
     const router = useRouter();
     const queryClient = useQueryClient();
     const catalog = useCatalog();
+    const mutations = useMutationState();
     const heartbeat = useHeartbeat();
     const isRestoring = useIsRestoring();
     const isOnline = useSyncExternalStore(subscribeToConnection, () => navigator.onLine);
@@ -50,26 +52,21 @@ export const SyncBanner = () => {
         return null;
     }
 
+    // Everything the gallery loads at launch, so a warning never appears while the
+    // loading bar is still running.
+    const sources = [catalog, mutations, heartbeat];
     const status = syncStatus({
-        sources: [catalog, heartbeat],
+        sources,
         isOnline,
         openedAt: OPENED_AT,
         lastProcessedAt: heartbeat.data?.finishedAt,
         now: Date.now()
     });
 
-    if (status.kind === 'syncing') {
-        return (
-            <div role='status' className={`${BASE_CLASS} bg-sky-100 text-sky-900 border-sky-200`}>
-                Syncing…
-            </div>
-        );
-    }
-
     if (status.kind === 'offline') {
         // A refused key fails every time, so retrying is no help and calling it a
         // connection problem would send someone looking in the wrong place.
-        const isRefused = isOnline && [catalog.error, heartbeat.error].some(error => error instanceof AccessRejected);
+        const isRefused = isOnline && sources.some(source => source.error instanceof AccessRejected);
 
         return (
             <div
@@ -96,5 +93,6 @@ export const SyncBanner = () => {
         );
     }
 
+    // Nothing while syncing: the loading bar at the top of the page already shows it.
     return null;
 };

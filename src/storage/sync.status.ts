@@ -34,7 +34,7 @@ export const syncStatus = ({ sources, isOnline, openedAt, lastProcessedAt, now }
     }
 
     // Only the first refresh after opening, or a retry of one that failed. Moving
-    // between pages also refetches, and a banner each time would shift the page.
+    // between pages also refetches, and hiding a warning each time would shift the page.
     const isSyncing = sources.some(source =>
         source.fetchStatus === 'fetching' && (source.isError || source.dataUpdatedAt < openedAt)
     );

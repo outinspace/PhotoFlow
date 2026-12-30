@@ -25,8 +25,9 @@ describe('sync status', () => {
         expect(statusOf([fresh, fresh], 3)).toEqual({ kind: 'current' });
     });
 
-    it('stays quiet for later refreshes in the same session', () => {
+    it('keeps its answer through later refreshes in the same session', () => {
         expect(statusOf([{ ...fresh, fetchStatus: 'fetching' }, fresh])).toEqual({ kind: 'current' });
+        expect(statusOf([{ ...fresh, fetchStatus: 'fetching' }, fresh], 10)).toEqual({ kind: 'stale', days: 10 });
     });
 
     it('goes offline when a refresh fails, whatever the age of the cached copy', () => {
