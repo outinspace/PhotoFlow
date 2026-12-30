@@ -1,6 +1,6 @@
 import { useRouter } from '@tanstack/react-router';
 import { ArrowLeft } from 'iconoir-react';
-import { ReactNode } from 'react';
+import { Fragment, ReactNode } from 'react';
 
 interface TopBarButton {
     icon: any;
@@ -43,16 +43,19 @@ export const TopBar = ({ title, rightButtons, onTitleClick, hideBack }: Props) =
             </div>
             <div className='flex'>
                 {rightButtons?.map((btn, i) => (
-                    <button
-                        key={i}
-                        className='ml-2 p-2 hover:bg-slate-200 rounded text-slate-500 cursor-pointer'
-                        onClick={() => btn.onClick()}
-                        title={btn.label}
-                        aria-label={btn.label}
-                    >
-                        <btn.icon className={`size-6 ${btn.className}`} />
+                    // Beside the button, not inside it: a tap in a menu would bubble up
+                    // to the button and open the menu again as it closed.
+                    <Fragment key={i}>
+                        <button
+                            className='ml-2 p-2 hover:bg-slate-200 rounded text-slate-500 cursor-pointer'
+                            onClick={() => btn.onClick()}
+                            title={btn.label}
+                            aria-label={btn.label}
+                        >
+                            <btn.icon className={`size-6 ${btn.className}`} />
+                        </button>
                         {btn.children}
-                    </button>
+                    </Fragment>
                 ))}
             </div>
         </div>
