@@ -56,7 +56,7 @@ const CameraMetadata = ({ item }: { item: Item }) => {
         item.widthPixels && item.heightPixels ? `${item.widthPixels} × ${item.heightPixels}` : null,
         item.megapixels ? `${item.megapixels.toFixed(1)} MP` : null,
         item.fNumber ? `f/${item.fNumber}` : null,
-        // item.exposureTime ? `${item.exposureTime}s` : null, BUG: API is parsing "/"
+        item.exposureTime ? `${item.exposureTime}s` : null,
         item.iso ? `ISO ${item.iso}` : null,
         item.videoLength ? `${item.videoLength}s` : null
     ].filter(Boolean);
