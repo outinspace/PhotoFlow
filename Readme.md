@@ -21,7 +21,7 @@ bill is your storage and nothing else.
 - **In-browser AI search.** Search phrases like "red bicycle in the snow"; no
   query ever leaves the device.
 - **A map** of everywhere you have taken a photo.
-- **Automatic trip detection**, plus year and "one year ago" views.
+- **Automatic trip detection**, plus year and "on this day" views.
 - **Albums**, and **temporary share links**.
 - **Apple Live Photos.** Both halves stay together as one photo.
 - **You own the storage.** It is your bucket, your keys, and ordinary files in it.

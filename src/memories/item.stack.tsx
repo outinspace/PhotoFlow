@@ -8,9 +8,11 @@ interface Props {
     width?: string | number;
     fullWidth?: boolean;
     animate?: boolean;
+    // Describes the photo on show, in the corner opposite the count.
+    labelFor?: (item: Item) => string;
 }
 
-export const ItemStack = ({ items, onClick, width = '300px', fullWidth = false, animate = false }: Props) => {
+export const ItemStack = ({ items, onClick, width = '300px', fullWidth = false, animate = false, labelFor }: Props) => {
     const randomItemIndex = useMemo(() => {
         if (items.length === 0) {
             return 0;
@@ -115,6 +117,19 @@ export const ItemStack = ({ items, onClick, width = '300px', fullWidth = false, 
                                     transition: !animate ? 'none' : 'opacity 0.5s ease-in-out',
                                 }}
                             />
+                            {/* Fades with its own photo, so it never describes the other one. */}
+                            {labelFor && (
+                                <div
+                                    className="absolute bottom-4 left-4 bg-black/50 text-white px-3 py-1 rounded-full text-sm font-medium"
+                                    style={{
+                                        zIndex: 3,
+                                        opacity: isActive ? 1 : 0,
+                                        transition: !animate ? 'none' : 'opacity 0.5s ease-in-out',
+                                    }}
+                                >
+                                    {labelFor(item)}
+                                </div>
+                            )}
                         </div>
                     );
                 })}

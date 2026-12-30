@@ -12,7 +12,7 @@ const TITLE = 'PhotoFlow: a photo library in your own bucket';
 
 const FEATURES: [typeof Search, string, string, string][] = [
     [Search, 'Search what is in them', 'Type "red bicycle in the snow". The AI runs in your browser, so no query leaves the device.', 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'],
-    [Airplane, 'Trips, found for you', 'Trips are detected from dates and places, with year views and "one year ago".', 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'],
+    [Airplane, 'Trips, found for you', 'Trips are detected from dates and places, with year views and "on this day".', 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'],
     [Map, 'A map of it all', 'Everywhere you have taken a photo, clustered by place.', 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'],
     [Camera, 'Live Photos', 'Both halves stay together as one photo, with camera, time and place alongside.', 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'],
     [LinkIcon, 'Albums and share links', 'Group photos into albums and send a link that expires.', 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300'],
