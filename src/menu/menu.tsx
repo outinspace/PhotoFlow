@@ -1,13 +1,11 @@
 import { Database, LogOut, QrCode, Settings, Trash, WarningTriangle } from 'iconoir-react';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { router } from '../routes';
 import PageHeader from '../common/page.header';
 import { useItems } from '../api/useItems';
 import { formatBytes, pluralize } from '../common/format.helpers';
 import { useDebugMode } from '../hooks/use.debug.mode';
-import { clearStorageConfig } from '../storage/config';
-import { clearCachedCatalog } from '../storage/catalog';
-import { queryClient } from '../app';
+import { LogoutModal } from './logout.modal';
 import UploadButton from './upload.button';
 
 const commonOptions = [
@@ -30,19 +28,6 @@ const commonOptions = [
         icon: QrCode,
         onClick: () => {
             router.navigate({ to: '/link-device' });
-        }
-    },
-    {
-        name: 'Logout',
-        icon: LogOut,
-        onClick: async () => {
-            // The caches hold the library of whoever was connected, and they outlive
-            // the credentials, so clearing them matters as much as clearing the keys.
-            clearStorageConfig();
-            await clearCachedCatalog();
-            queryClient.clear();
-
-            router.navigate({ to: '/connect' });
         }
     },
 ];
@@ -83,6 +68,8 @@ const MenuSection = ({ options }: { options: { name: string; icon: React.Element
 
 const Menu = () => {
     const showDebugOptions = useDebugMode();
+    const [showLogoutModal, setShowLogoutModal] = useState(false);
+    const logoutOption = { name: 'Logout', icon: LogOut, onClick: () => setShowLogoutModal(true) };
     const visibleAdvancedOptions = advancedOptions.filter(option => !option.debug || showDebugOptions);
 
     return (
@@ -91,12 +78,13 @@ const Menu = () => {
                 <PageHeader name='Menu' />
                 <UploadButton />
             </div>
-            <MenuSection options={commonOptions} />
+            <MenuSection options={[...commonOptions, logoutOption]} />
             <div className='mt-5'>
                 <div className='text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2'>Advanced</div>
                 <MenuSection options={visibleAdvancedOptions} />
             </div>
             <GalleryStats />
+            <LogoutModal isOpen={showLogoutModal} onCancel={() => setShowLogoutModal(false)} />
         </div>
     );
 };
