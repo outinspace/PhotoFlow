@@ -22,14 +22,21 @@ import { mediaUrl } from '../storage/bucket';
 // exists to prevent. Make it depend on the connection if that ever shows up.
 const MAX_IN_FLIGHT = 12;
 
-// Left for reading ahead, once nothing on screen is waiting. Deliberately small: a
-// tile the user is looking at must never queue behind one they may never reach.
-const MAX_PREFETCHING = 2;
+// Left for reading ahead, once nothing on screen is waiting. Half the lanes, so a
+// tile that appears while all of these are busy still finds one free at once.
+const MAX_PREFETCHING = 6;
 
-// How many items ahead of the viewport are prefetched. A ceiling rather than the
-// whole library, so a slow scroll through a large library cannot leave thousands of
-// requests outstanding.
+// How long one read-ahead may hold its lane. A tile is a few kilobytes, so one that
+// takes this long has stalled, and it would otherwise keep a lane from the screen.
+const PREFETCH_TIMEOUT_MS = 15_000;
+
+// How many items either side of the viewport are prefetched. A ceiling rather than
+// the whole library, so a slow scroll through a large one does not download all of it.
 export const PREFETCH_AHEAD_ITEMS = 1000;
+const PREFETCH_BEHIND_ITEMS = 250;
+
+// Ahead is where the gallery is usually going, so it gets most of the turns.
+const AHEAD_PER_BEHIND = 3;
 
 // Above this the grid is moving faster than anyone can look at it, so nothing new
 // starts until it slows or stops.
@@ -43,6 +50,7 @@ const SETTLE_MS = 120;
 interface Job {
     start: () => void;
     onScreen: () => boolean;
+    source: string | undefined;
     started: boolean;
     done: boolean;
 }
@@ -55,9 +63,8 @@ let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 let prefetchSources: string[] = [];
 let prefetchNext = 0;
-let prefetching = 0;
+const prefetching = new Set<string>();
 const prefetched = new Set<string>();
-const prefetchRequests = new Set<AbortController>();
 
 /**
  * Asks for a slot to load one thumbnail.
@@ -70,16 +77,20 @@ const prefetchRequests = new Set<AbortController>();
  * The grid asks for the rows just off screen too, so they are ready when scrolled
  * to. `onScreen` lets a tile the user can already see go ahead of those: after a
  * fling downwards, the rows left just above the screen were asked for first.
+ *
+ * `source` lets a tile already being read ahead wait for that download rather than
+ * start a second one for the same picture.
  */
 // ponytail: a slot is held until the caller gives it back, and an image that never
 // fires load or error holds one until the browser's own network timeout. Twelve of
 // those would stall the gallery. Add a timeout here if that is ever seen.
-export const loadTile = (start: () => void, onScreen: () => boolean = () => true): (() => void) => {
-    const job: Job = { start, onScreen, started: false, done: false };
+export const loadTile = (
+    start: () => void,
+    onScreen: () => boolean = () => true,
+    source?: string
+): (() => void) => {
+    const job: Job = { start, onScreen, source, started: false, done: false };
     waiting.push(job);
-
-    // Something on screen or about to be needs the network, so stop reading ahead.
-    stopPrefetching();
     pump();
 
     return () => finish(job);
@@ -104,11 +115,35 @@ const finish = (job: Job) => {
 };
 
 /**
+ * Which items to read ahead, nearest first, given the first one on screen.
+ *
+ * Mostly the ones after it, with some from before mixed in: jumping into the middle
+ * of the library and scrolling back up would otherwise find nothing ready.
+ */
+export const prefetchOrder = (firstVisibleIndex: number, itemCount: number): number[] => {
+    const order: number[] = [];
+    const end = Math.min(itemCount, firstVisibleIndex + PREFETCH_AHEAD_ITEMS);
+    const start = Math.max(0, firstVisibleIndex - PREFETCH_BEHIND_ITEMS);
+
+    let ahead = firstVisibleIndex;
+    let behind = firstVisibleIndex - 1;
+    while (ahead < end || behind >= start) {
+        for (let turn = 0; turn < AHEAD_PER_BEHIND && ahead < end; turn++) {
+            order.push(ahead++);
+        }
+        if (behind >= start) {
+            order.push(behind--);
+        }
+    }
+
+    return order;
+};
+
+/**
  * The items to read ahead, in the order they should be fetched.
  *
- * The gallery passes the keys of the photos after the ones on screen, so they
- * arrive in the order they will be scrolled to. Passing an empty list turns
- * reading ahead off.
+ * Passing an empty list turns reading ahead off. What is already on its way is left
+ * to finish.
  */
 export const setTilesToPrefetch = (sources: string[]) => {
     prefetchSources = sources;
@@ -133,7 +168,6 @@ export const reportGridScroll = (pixelsPerMs: number) => {
     }
 
     scrollingFast = true;
-    stopPrefetching();
 };
 
 const settle = () => {
@@ -146,11 +180,20 @@ const settle = () => {
 };
 
 const pump = () => {
-    while (!scrollingFast && inFlight < MAX_IN_FLIGHT && waiting.length > 0) {
-        const onScreen = waiting.findIndex(job => job.onScreen());
-        const [job] = waiting.splice(Math.max(onScreen, 0), 1);
+    // Read-ahead counts against the same lanes. Starting more than there are would
+    // only queue the rest inside the browser, where they cannot be taken back.
+    while (!scrollingFast && inFlight + prefetching.size < MAX_IN_FLIGHT) {
+        const next = nextWaiting();
+        if (next < 0) {
+            break;
+        }
+        const [job] = waiting.splice(next, 1);
         job.started = true;
         inFlight++;
+        if (job.source) {
+            // The grid is fetching it, so reading ahead has no need to.
+            prefetched.add(job.source);
+        }
 
         try {
             job.start();
@@ -167,13 +210,21 @@ const pump = () => {
         return;
     }
 
-    while (prefetching < MAX_PREFETCHING) {
+    while (prefetching.size < MAX_PREFETCHING) {
         const source = nextToPrefetch();
         if (!source) {
             return;
         }
         prefetch(source);
     }
+};
+
+// One on screen if there is one, otherwise whichever was asked for first.
+const nextWaiting = (): number => {
+    const ready = (job: Job) => job.source === undefined || !prefetching.has(job.source);
+
+    const onScreen = waiting.findIndex(job => ready(job) && job.onScreen());
+    return onScreen >= 0 ? onScreen : waiting.findIndex(ready);
 };
 
 const nextToPrefetch = (): string | null => {
@@ -187,12 +238,15 @@ const nextToPrefetch = (): string | null => {
     return null;
 };
 
+// Never cancelled to make way for a tile on screen. These are small enough to be
+// over in a moment, while cancelling one over HTTP/1.1 closes its connection, and
+// the tile it was cancelled for then waits for a new one to be opened.
 const prefetch = (source: string) => {
     prefetched.add(source);
-    prefetching++;
+    prefetching.add(source);
 
     const request = new AbortController();
-    prefetchRequests.add(request);
+    const timeout = setTimeout(() => request.abort(), PREFETCH_TIMEOUT_MS);
 
     mediaUrl(source)
         // Low priority so the browser puts anything the page is actually showing
@@ -202,29 +256,16 @@ const prefetch = (source: string) => {
         // made as it passed through; leaving it unread holds the connection open.
         .then(res => res.arrayBuffer())
         .catch(() => {
-            // An aborted read-ahead has not happened yet, so let a later pass have
-            // it. Anything else failed for a reason that will not change, and the
-            // tile will fetch it for itself when it is reached.
+            // One that stalled may do better later, so let the next list have it.
+            // Anything else failed for a reason that will not change, and the tile
+            // will fetch it for itself when it is reached.
             if (request.signal.aborted) {
                 prefetched.delete(source);
             }
         })
         .finally(() => {
-            prefetchRequests.delete(request);
-            prefetching--;
+            clearTimeout(timeout);
+            prefetching.delete(source);
             pump();
         });
-};
-
-const stopPrefetching = () => {
-    for (const request of prefetchRequests) {
-        request.abort();
-    }
-
-    // Back to the front of the list. What was given up on is put back by the abort
-    // itself, and the walk only ever moves forward, so without this a picture
-    // interrupted once would be skipped until the gallery next changed the list.
-    // Re-walking is a scan of a list already in hand, against pictures already
-    // fetched, so it costs nothing worth saving.
-    prefetchNext = 0;
 };

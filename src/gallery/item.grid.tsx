@@ -16,7 +16,7 @@ import { anchorScrollTop, computeAnchor, useGridAnchor } from './use.grid.anchor
 import { useGridPinch } from './use.grid.pinch';
 import { useItemSelection } from './use.item.selection';
 import { itemIdAfterRemoval, readPreviewItemId, usePreviewItem } from './use.preview.item';
-import { PREFETCH_AHEAD_ITEMS, setTilesToPrefetch } from '../common/tile.loader';
+import { prefetchOrder, setTilesToPrefetch } from '../common/tile.loader';
 import { usePrefetchThumbnails } from '../hooks/use.settings';
 
 // Each zoom button tap changes the column count by roughly this factor, so a few taps cross
@@ -61,8 +61,8 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
 
     const layout = useGridLayout(scrollContainerRef, items.length, gesture);
 
-    // What to read ahead once the screen itself is served: the photos just after the
-    // ones on show, in the order the gallery will reach them.
+    // What to read ahead once the screen itself is served: the photos around the ones
+    // on show, nearest first.
     const [prefetchEnabled] = usePrefetchThumbnails();
     const firstVisibleIndex = layout.firstVisibleRow * layout.columns;
 
@@ -80,8 +80,7 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
         }
 
         const sources: string[] = [];
-        const until = Math.min(items.length, firstVisibleIndex + PREFETCH_AHEAD_ITEMS);
-        for (let index = firstVisibleIndex; index < until; index++) {
+        for (const index of prefetchOrder(firstVisibleIndex, items.length)) {
             const source = items[index]?.primaryFile.tileImageSource;
             if (source) {
                 sources.push(source);

@@ -20,6 +20,10 @@ const PLACEHOLDER_COLORS = Array.from({ length: 20 }, (_, i) => {
 // the whole grid back in.
 const loadedTileSources = new Set<string>();
 
+// A picture that arrives this soon came from the cache, and fading it in would only
+// make something already here look slow.
+const INSTANT_LOAD_MS = 50;
+
 interface Props {
     item: Item;
     // Receives the item so the parent can pass a single stable callback (enables memoization).
@@ -41,6 +45,8 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
     const tileUrl = useMediaUrl(item.primaryFile.tileImageSource);
 
     const [imageLoaded, setImageLoaded] = useState(cached);
+    const [fadeIn, setFadeIn] = useState(!cached);
+    const requestedAtRef = useRef(0);
     const tileRef = useRef<HTMLDivElement>(null);
     const imgRef = useRef<HTMLImageElement>(null);
     // Read by the loader, so a tile on screen is served before the overscan around it.
@@ -77,9 +83,10 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
 
         releaseRef.current = loadTile(() => {
             if (imgRef.current) {
+                requestedAtRef.current = performance.now();
                 imgRef.current.src = tileUrl;
             }
-        }, () => onScreenRef.current);
+        }, () => onScreenRef.current, source);
 
         return () => {
             releaseSlot();
@@ -130,7 +137,7 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
                     height: '100%',
                     objectFit: 'cover',
                     opacity: imageLoaded ? 1 : 0,
-                    transition: cached ? undefined : 'opacity 0.3s ease-out',
+                    transition: fadeIn ? 'opacity 0.1s ease-out' : undefined,
                 }}
                 decoding='async'
                 onLoad={() => {
@@ -139,6 +146,9 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
                     const source = item.primaryFile.tileImageSource;
                     if (source && imgRef.current?.getAttribute('src')) {
                         loadedTileSources.add(source);
+                        if (performance.now() - requestedAtRef.current < INSTANT_LOAD_MS) {
+                            setFadeIn(false);
+                        }
                         setImageLoaded(true);
                     }
                 }}

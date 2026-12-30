@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadTile, reportGridScroll, setTilesToPrefetch } from '../tile.loader';
+import { loadTile, prefetchOrder, reportGridScroll, setTilesToPrefetch } from '../tile.loader';
 
 // What the loader exists to prevent: a browser handed more thumbnails than it can
 // carry accepts every one of them, and will not afterwards reorder or drop any. The
@@ -151,77 +151,192 @@ describe('reading ahead', () => {
     });
 
     /**
-     * Records what was asked for and leaves each request outstanding, so what is in
-     * flight stays in flight until something cancels it — which is the state these
-     * cases are about. Aborts the way the real thing does, including for a signal
-     * that was already aborted before the call.
+     * Records what was asked for and leaves each request outstanding until the case
+     * answers it, or until it is aborted the way the real thing would be.
      */
     const installFetch = () => {
         const asked: string[] = [];
         const aborted: string[] = [];
+        const answers = new Map<string, () => void>();
+        const name = (url: string) => new URL(url).pathname.split('/').pop()!;
 
-        vi.stubGlobal('fetch', (url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-            asked.push(String(url));
-
-            const giveUp = () => {
-                aborted.push(String(url));
-                reject(new DOMException('Aborted', 'AbortError'));
-            };
-
-            if (init.signal?.aborted) {
-                giveUp();
+        vi.stubGlobal('fetch', (url: string, init: RequestInit) => new Promise((resolve, reject) => {
+            if (caseOver) {
+                resolve(new Response(''));
                 return;
             }
-            init.signal?.addEventListener('abort', giveUp);
+            asked.push(name(url));
+            answers.set(name(url), () => resolve(new Response('')));
+            init.signal?.addEventListener('abort', () => {
+                aborted.push(name(url));
+                reject(new DOMException('Aborted', 'AbortError'));
+            });
         }));
 
-        const names = (urls: string[]) => urls.map(url => new URL(url).pathname.split('/').pop()).sort();
+        const answer = (key: string) => {
+            answers.get(key)!();
+            answers.delete(key);
+        };
 
-        return { asked, aborted, names };
+        caseOver = false;
+        finishAll = () => {
+            caseOver = true;
+            answers.forEach(finish => finish());
+        };
+
+        return { asked, aborted, answer };
     };
 
-    const sources = ['one', 'two', 'three', 'four'].map(name => `tile-image/ahead-${name}.jpeg`);
+    let caseOver = false;
+    let finishAll = () => {};
+
+    // Whatever a case leaves outstanding would hold a lane in the next one, and so
+    // would one still being signed, so this waits until every lane is seen to be free.
+    afterEach(async () => {
+        vi.useRealTimers();
+        setTilesToPrefetch([]);
+        finishAll();
+
+        await vi.waitFor(() => {
+            let started = 0;
+            const release = Array.from({ length: 12 }, () => loadTile(() => started++));
+            release.forEach(free => free());
+            expect(started).toBe(12);
+        });
+    });
+
+    // Named per case, because a picture read ahead once is not read again.
+    const sourcesFor = (label: string, count: number) =>
+        Array.from({ length: count }, (_, index) => `tile-image/${label}-${index}.jpeg`);
 
     it('starts only once nothing on screen is waiting', async () => {
         installStorage();
-        const { asked, names } = installFetch();
+        const { asked } = installFetch();
+        const signed: string[] = [];
+        const stubbed = fetch;
+        vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+            signed.push(url);
+            return stubbed(url, init);
+        });
 
         const release = loadTile(() => undefined);
-        setTilesToPrefetch(sources);
+        setTilesToPrefetch(sourcesFor('idle', 8));
 
         await tick();
         expect(asked).toEqual([]);
 
         // The screen is served, so the spare connections may go to reading ahead.
         release();
-        await vi.waitFor(() => expect(asked).toHaveLength(2));
+        await vi.waitFor(() => expect(asked).toHaveLength(6));
 
-        // Two at a time, taken from the front of the list — the order the gallery
-        // will reach them in. Which of the two is signed first is a race and does
-        // not matter; that the third and fourth wait for a free slot does.
-        expect(names(asked)).toEqual(['ahead-one.jpeg', 'ahead-two.jpeg']);
+        // Taken from the front of the list. Which is signed first is a race and does
+        // not matter; that the seventh and eighth wait for a free slot does.
+        expect([...asked].sort()).toEqual([0, 1, 2, 3, 4, 5].map(index => `idle-${index}.jpeg`));
 
         // Signed, because the bucket is private even for a picture nobody asked for.
-        expect(asked[0]).toContain('X-Amz-Signature=');
+        expect(signed[0]).toContain('X-Amz-Signature=');
     });
 
-    it('gives its connections back to a tile on screen', async () => {
+    it('lets a tile on screen start without cancelling what is under way', async () => {
         installStorage();
-        const { asked, aborted, names } = installFetch();
+        const { asked, aborted } = installFetch();
+
+        setTilesToPrefetch(sourcesFor('kept', 8));
+        await vi.waitFor(() => expect(asked).toHaveLength(6));
+
+        const started: string[] = [];
+        const release = loadTile(() => started.push('tile'));
+
+        expect(started).toEqual(['tile']);
+        await tick();
+        expect(aborted).toEqual([]);
+
+        release();
+    });
+
+    it('shares the connections, and gives each one it frees to the screen', async () => {
+        installStorage();
+        const { asked, answer } = installFetch();
+
+        setTilesToPrefetch(sourcesFor('shared', 8));
+        await vi.waitFor(() => expect(asked).toHaveLength(6));
+
+        const started: number[] = [];
+        const release = Array.from({ length: 10 }, (_, index) => loadTile(() => started.push(index)));
+        expect(started).toHaveLength(6);
+
+        // The freed lane goes to a tile, not to the next picture to read ahead.
+        answer('shared-0.jpeg');
+        await vi.waitFor(() => expect(started).toHaveLength(7));
+        expect(asked).toHaveLength(6);
+
+        release.forEach(free => free());
+    });
+
+    it('waits for a picture already being read ahead rather than asking twice', async () => {
+        installStorage();
+        const { asked, answer } = installFetch();
+
+        const sources = sourcesFor('twice', 6);
+        setTilesToPrefetch(sources);
+        await vi.waitFor(() => expect(asked).toHaveLength(6));
+
+        const started: string[] = [];
+        const held = loadTile(() => started.push('held'), () => true, sources[0]);
+        const other = loadTile(() => started.push('other'), () => false, 'tile-image/elsewhere.jpeg');
+
+        // The one being fetched does not block the queue behind it.
+        expect(started).toEqual(['other']);
+
+        answer('twice-0.jpeg');
+        await vi.waitFor(() => expect(started).toEqual(['other', 'held']));
+
+        held();
+        other();
+    });
+
+    it('skips what the grid has already loaded for itself', async () => {
+        installStorage();
+        const { asked } = installFetch();
+
+        const sources = sourcesFor('shown', 3);
+        loadTile(() => undefined, () => true, sources[0])();
 
         setTilesToPrefetch(sources);
         await vi.waitFor(() => expect(asked).toHaveLength(2));
-        expect(aborted).toEqual([]);
+        await tick();
+        expect([...asked].sort()).toEqual(['shown-1.jpeg', 'shown-2.jpeg']);
+    });
 
-        // A tile scrolls into view while reading ahead holds the connections.
-        const release = loadTile(() => undefined);
-        await vi.waitFor(() => expect(aborted).toHaveLength(2));
+    it('takes back the lane of a read-ahead that stalls', async () => {
+        vi.useFakeTimers();
+        installStorage();
+        const { asked, aborted } = installFetch();
 
-        release();
+        setTilesToPrefetch(sourcesFor('stalled', 6));
+        // Signing is real crypto and finishes outside the faked clock.
+        await vi.waitFor(() => expect(asked).toHaveLength(6));
 
-        // Cancelled rather than merely deprioritised, and put back at the front of
-        // the list: a picture given up on must not be skipped for the session.
-        await vi.waitFor(() => expect(asked).toHaveLength(4));
-        expect(names(asked.slice(2))).toEqual(['ahead-one.jpeg', 'ahead-two.jpeg']);
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(aborted).toHaveLength(6);
+    });
+});
+
+describe('what to read ahead', () => {
+    it('favours what comes next, and mixes in what came before', () => {
+        expect(prefetchOrder(100, 10_000).slice(0, 8)).toEqual([100, 101, 102, 99, 103, 104, 105, 98]);
+    });
+
+    it('stays inside the library and covers it once', () => {
+        const order = prefetchOrder(2, 6);
+        expect([...order].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(prefetchOrder(0, 0)).toEqual([]);
+    });
+
+    it('is bounded in both directions', () => {
+        const order = prefetchOrder(5000, 100_000);
+        expect(Math.max(...order)).toBe(5999);
+        expect(Math.min(...order)).toBe(4750);
+        expect(order).toHaveLength(1250);
     });
 });
