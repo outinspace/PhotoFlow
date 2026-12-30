@@ -9,8 +9,7 @@ import { Ellipsis } from '../common/ellipsis';
 import { animated, useSpring } from '@react-spring/web';
 import { useDrag } from '@use-gesture/react';
 import ItemMedia from './item.media';
-import { useFavoriteItem } from '../api/useFavoriteItem';
-import { useUnfavoriteItem } from '../api/useUnfavoriteItem';
+import { useSetFavorite } from '../api/useSetFavorite';
 import { usePhotoAnimations, useSlideshowInterval } from '../hooks/use.settings';
 
 interface Props {
@@ -31,8 +30,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const [isAnimating, setIsAnimating] = useState(false);
     const [slideshow, setSlideshow] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
-    const favoriteItem = useFavoriteItem();
-    const unfavoriteItem = useUnfavoriteItem();
+    const setFavorite = useSetFavorite();
     const [photoAnimationsEnabled] = usePhotoAnimations();
     const [slideshowSeconds] = useSlideshowInterval();
 
@@ -333,7 +331,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                 ))}
                 {!readonly && !item.isFavorite && (
                     <button
-                        onClick={() => favoriteItem.mutateAsync(item.itemId)}
+                        onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: true })}
                         className='ml-3'
                         title='Favorite'
                         aria-label='Favorite'
@@ -343,7 +341,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                 )}
                 {!readonly && item.isFavorite && (
                     <button
-                        onClick={() => unfavoriteItem.mutateAsync(item.itemId)}
+                        onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: false })}
                         className='ml-3'
                         title='Remove favorite'
                         aria-label='Remove favorite'

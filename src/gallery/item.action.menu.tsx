@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Item } from '../types';
-import { Book, Download, Link, Minus, Plus, Refresh, Reply, ShareIos, Trash } from 'iconoir-react';
+import { Book, Download, Heart, HeartSolid, Link, Minus, Plus, Refresh, Reply, ShareIos, Trash } from 'iconoir-react';
 import { useRemoveItemsFromAlbum } from '../api/useRemoveItemsFromAlbum';
 import { useRestoreItems } from '../api/useRestoreItems';
+import { useSetFavorite } from '../api/useSetFavorite';
 import { useReprocessItems } from '../api/useReprocessItems';
 import { AddToAlbumModal } from './add.to.album.modal';
 import { CreateAlbumModal } from './create.album.modal';
@@ -24,9 +25,11 @@ interface Props {
     onActionCompleted?: () => void;
     position: 'top' | 'bottom';
     readonly: boolean;
+    // Off where a favorite button is already on screen beside the menu.
+    showFavorite?: boolean;
 }
 
-export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly }: Props) => {
+export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showFavorite }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
     const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
@@ -34,6 +37,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
     const removeFromAlbumMutation = useRemoveItemsFromAlbum();
     const restoreItemsMutation = useRestoreItems();
     const reprocessMutation = useReprocessItems();
+    const setFavoriteMutation = useSetFavorite();
 
     const getPublicUrl = async () => {
         const item = items[0];
@@ -85,9 +89,20 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         });
     }
 
+    const setFavorite = (value: boolean) => {
+        const itemIds = items.map(i => i.itemId);
+        setFavoriteMutation.mutate({ itemIds, value }, {
+            onSuccess: () => onActionCompleted?.()
+        });
+    }
+
     const showMenu = !showDeleteModal && !showAddToAlbumModal && !showCreateAlbumModal;
 
     const itemsAreDeleted = useMemo(() => items.every(item => item.deletedTimeUtc !== null), [items]);
+
+    // A mixed selection offers to favorite the rest, so one tap always leaves every
+    // photo in it the same.
+    const itemsAreFavorites = useMemo(() => items.every(item => item.isFavorite), [items]);
 
     const showSharingOptions = !!navigator.share && !!navigator.canShare && IS_STANDALONE;
 
@@ -121,6 +136,13 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
             icon: Link,
             className: '',
             onClick: () => openPublicLink()
+        },
+        {
+            title: itemsAreFavorites ? 'Remove Favorite' : 'Favorite',
+            visible: showFavorite && !itemsAreDeleted && !readonly,
+            icon: itemsAreFavorites ? HeartSolid : Heart,
+            className: '',
+            onClick: () => setFavorite(!itemsAreFavorites)
         },
         {
             title: 'Create New Album',
