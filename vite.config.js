@@ -28,6 +28,21 @@ const dropSignatureFromCacheKey = {
   },
 };
 
+// An <img> asks for a cross-origin picture in no-cors mode, and the answer is
+// opaque: its status reads as 0, and a cache-first rule stores only a 200. Every
+// tile the grid loaded for itself was therefore thrown away and downloaded again
+// the next day. Asking with CORS instead, which the bucket already has to allow for
+// the catalog, makes the answer one that can be stored. Allowing status 0 would
+// store it too, but browsers count each opaque response as megabytes of quota.
+//
+// no-store because the browser's own cache may hold an answer to the same URL from
+// before this worker took over. That one carries no CORS header and would be
+// refused, and the copy kept here makes a second one pointless.
+const askWithCors = {
+  requestWillFetch: async ({ request }) =>
+    new Request(request.url, { mode: 'cors', credentials: 'omit', cache: 'no-store' }),
+};
+
 export default defineConfig({
   plugins: [
     react(),
@@ -42,13 +57,12 @@ export default defineConfig({
           {
             urlPattern: /^https:\/\/.*\/tile-image\//,
             handler: 'CacheFirst',
+            // No expiration on purpose. Workbox enforces a limit by walking its whole
+            // index of the cache each time a picture is served from it, which with a
+            // large library is a fifth of a second of work per pass while scrolling.
             options: {
               cacheName: 'photoflow-tile-images',
-              expiration: {
-                maxEntries: 100000,
-                purgeOnQuotaError: true,
-              },
-              plugins: [dropSignatureFromCacheKey],
+              plugins: [askWithCors, dropSignatureFromCacheKey],
             },
           },
           {
