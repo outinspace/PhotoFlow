@@ -10,6 +10,7 @@ costs about 60ms against roughly 2ms of actual reading; a process per file spent
 """
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -207,14 +208,19 @@ def _apply_tags(item: ItemRecord, tags: dict) -> None:
         item.megapixels = round(item.widthPixels * item.heightPixels / 1_000_000, 1)
 
 
-def _format_exposure(value) -> str:
+def _format_exposure(value) -> str | None:
     """Render shutter speed the way a camera does: 1/250 rather than 0.004."""
     seconds = _as_float(value)
-    if seconds is None:
-        return str(value)
-    if seconds >= 1:
-        return f"{seconds:g}"
-    return f"1/{round(1 / seconds)}"
+    # Some files carry a zero, or a zero denominator that exiftool reports as inf.
+    if seconds is None or not math.isfinite(seconds) or seconds <= 0:
+        return None
+
+    # A slow speed is only written as a fraction when one fits: 0.5 is 1/2, but the
+    # nearest to 0.8 is 1/1.
+    denominator = round(1 / seconds)
+    if denominator > 1 and math.isclose(1 / denominator, seconds, rel_tol=0.05):
+        return f"1/{denominator}"
+    return f"{round(seconds, 1):g}"
 
 
 def _capture_time(tags: dict) -> datetime | None:
