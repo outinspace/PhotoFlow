@@ -54,8 +54,23 @@ export const shareWithToast = async ({ loading, ready, failed, prepare }: Option
     }
 };
 
+let sheetIsOpen = false;
+
+/**
+ * Whether a touch is only the one closing the share sheet. iOS passes a tap outside the sheet
+ * on to the page as a touch, though not as a click.
+ *
+ * Asking uses it up, so a sheet that never reports back costs one touch rather than all of them.
+ */
+export const isClosingShareSheet = () => {
+    const wasOpen = sheetIsOpen;
+    sheetIsOpen = false;
+    return wasOpen;
+};
+
 const openShareSheet = async (data: ShareData, ready: string) => {
     try {
+        sheetIsOpen = true;
         await navigator.share(data);
     } catch (error) {
         const { name } = error as Error;
@@ -65,6 +80,8 @@ const openShareSheet = async (data: ShareData, ready: string) => {
             // An AbortError is only the sheet being closed without choosing anything.
             toast.error('Could not open the share sheet.');
         }
+    } finally {
+        sheetIsOpen = false;
     }
 };
 

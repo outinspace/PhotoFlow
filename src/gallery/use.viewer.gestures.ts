@@ -4,6 +4,7 @@ import {
     closesAfterDrag, doubleTapScale, fitWithin, maxScale, pageAfterDrag, panLimits, Point, releaseSpeed,
     rubberBand, Sample, settleZoom, Size, softClamp, zoomAround
 } from './viewer.math';
+import { isClosingShareSheet } from '../common/share.toast';
 
 // The gap between one photo and the next while swiping.
 export const PAGE_GAP = 20;
@@ -292,7 +293,7 @@ export const useViewerGestures = (options: Options) => {
         const handleDown = (event: PointerEvent) => {
             // On the map the viewer opens inside a sheet that is itself dragged to close.
             event.stopPropagation();
-            if (closing || event.button !== 0) return;
+            if (closing || event.button !== 0 || isClosingShareSheet()) return;
 
             const point = { x: event.clientX, y: event.clientY };
             pointers.set(event.pointerId, point);

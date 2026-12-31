@@ -8,7 +8,7 @@ const { toast } = vi.hoisted(() => {
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('../share.helpers', () => ({ downloadForSharing: vi.fn() }));
 
-import { shareWithToast } from '../share.toast';
+import { isClosingShareSheet, shareWithToast } from '../share.toast';
 
 const share = vi.fn();
 const options = { loading: 'Loading', ready: 'Ready', failed: 'Failed' };
@@ -68,4 +68,19 @@ test('a second share replaces the first', async () => {
     await first;
 
     expect(share.mock.calls).toEqual([[{ url: 'second' }]]);
+});
+
+test('knows one touch as the one closing the sheet, and only while it is open', async () => {
+    let closeSheet = () => {};
+    share.mockReturnValue(new Promise<void>(resolve => { closeSheet = resolve; }));
+    const sharing = shareWithToast({ ...options, prepare: async () => ({ url: 'a' }) });
+    expect(isClosingShareSheet()).toBe(false);
+
+    await vi.waitFor(() => expect(share).toHaveBeenCalled());
+    expect(isClosingShareSheet()).toBe(true);
+    expect(isClosingShareSheet()).toBe(false);
+
+    closeSheet();
+    await sharing;
+    expect(isClosingShareSheet()).toBe(false);
 });
