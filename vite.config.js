@@ -66,22 +66,6 @@ export default defineConfig({
             },
           },
           {
-            // Search reads the photo vectors from here. Without this they are
-            // fetched afresh every session and search is the one page that stops
-            // working with no connection, while the gallery beside it keeps going.
-            //
-            // Network first, not cache first: the current month's file is rewritten
-            // whenever the worker runs, and it has to agree with the manifest the
-            // catalog was read from. It is fetched once per session, not per
-            // keystroke, so the round trip costs nothing worth saving.
-            urlPattern: /^https:\/\/.*\/catalog\/embeddings\//,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'photoflow-embeddings',
-              plugins: [dropSignatureFromCacheKey],
-            },
-          },
-          {
             // The ONNX runtime the search model runs on — some 20MB of WebAssembly
             // that transformers.js fetches from jsDelivr the first time anyone
             // searches. The model weights land in its own Cache API store and so

@@ -20,8 +20,9 @@ export interface SearchResult {
 const MIN_SCORE = 0.20;
 const RESULT_LIMIT = 500;
 
-// Roughly half a kilobyte per photo, so a large library is a one-off download of
-// some tens of megabytes. Held for the session rather than fetched per keystroke.
+// Roughly half a kilobyte per photo, so a large library is some tens of megabytes
+// the first time and only the changed months after that. Held for the session rather
+// than read back per keystroke.
 const useVectors = (enabled: boolean) => {
     const { data: catalog } = useCatalog();
 

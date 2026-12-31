@@ -199,7 +199,8 @@ large first import quickly.
   own log file, and merged by the worker. One writer per file means no conflicts
   and no locking.
 - **Search embeddings are precomputed** by the worker, about 516 bytes a photo. The
-  browser downloads them once and encodes only your search phrase locally.
+  browser keeps them, downloads only the months that changed, and encodes only your
+  search phrase locally.
 - **Originals are never modified or deleted** by anything in this repo.
 - **Every video gets a transcoded preview**, including one already in a codec the
   browser plays: what a camera writes is laid out for a file rather than for a

@@ -8,9 +8,7 @@
 // The text model is downloaded once (tens of megabytes) and then cached by the
 // browser, so only the first search of a session pays for it.
 
-import { readBinary } from '../storage/bucket';
-import * as keys from '../storage/keys';
-import { Manifest } from '../storage/catalog';
+import { fetchVectors, Manifest } from '../storage/catalog';
 
 const EMBEDDING_DIM = 512;
 // 8 bytes of item id, a float32 scale, then one int8 per dimension.
@@ -139,13 +137,8 @@ export const encodeQuery = async (text: string, modelRepo: string) => {
     return (await textEncoder)(text);
 };
 
-export const loadVectors = async (manifest: Manifest): Promise<ItemVector[]> => {
-    const months = await Promise.all(
-        manifest.embeddings.months.map(month => readBinary(keys.embeddings(month)))
-    );
-
-    return months.filter((buffer): buffer is ArrayBuffer => !!buffer).flatMap(decodeVectors);
-};
+export const loadVectors = async (manifest: Manifest): Promise<ItemVector[]> =>
+    (await fetchVectors(manifest)).flatMap(decodeVectors);
 
 const decodeVectors = (buffer: ArrayBuffer): ItemVector[] => {
     const view = new DataView(buffer);

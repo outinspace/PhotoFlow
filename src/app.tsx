@@ -29,8 +29,8 @@ const cacheMaxAgeMs = 24 * 24 * 60 * 60 * 1000; // 24 days is max supported: htt
 // Changing this string will clear existing persisted cache.
 const cacheVersion = 'v6';
 
-// Search vectors are about 2KB a photo and the service worker already caches
-// them. Persisted here, the whole set was structured-cloned into IndexedDB on
+// Search vectors are about 2KB a photo and catalog.ts already keeps them, a month at
+// a time. Persisted here, the whole set was structured-cloned into IndexedDB on
 // every cache event, and each superseded set (one per manifest) was kept and
 // restored on every launch, which is a lot of memory to spend on a phone.
 const neverPersisted = new Set(['search', 'search-vectors']);
@@ -38,6 +38,12 @@ const neverPersisted = new Set(['search', 'search-vectors']);
 // which erases the saved library: opening twice with no connection showed it empty.
 const shouldDehydrateQuery: typeof defaultShouldDehydrateQuery = query =>
     query.state.data !== undefined && !neverPersisted.has(query.queryKey[0] as string);
+
+// Search vectors used to be kept by the service worker, which nothing clears out now
+// that catalog.ts keeps them instead.
+if (typeof caches !== 'undefined') {
+    void caches.delete('photoflow-embeddings').catch(() => undefined);
+}
 
 const persister = createIDBPersister('react-query');
 
