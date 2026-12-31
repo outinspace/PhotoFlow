@@ -35,6 +35,10 @@ const Field = ({ label, hint, value, onChange, type = 'text', placeholder }: {
             value={value}
             placeholder={placeholder}
             onChange={event => onChange(event.target.value)}
+            // Phone keyboards otherwise capitalize the first letter and correct what looks misspelled.
+            autoCapitalize='none'
+            autoCorrect='off'
+            spellCheck={false}
             className='mt-1 block w-full rounded-md border-0 p-2 font-mono text-base text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-sky-500'
         />
     </label>
