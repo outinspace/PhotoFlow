@@ -272,7 +272,7 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
                                 onActionCompleted={() => closeSelectionMode()}
                                 position='top'
                                 readonly={!!readonly}
-                                showFavorite
+                                showCommonActions
                             />
                         </>
                     )}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Item } from '../types';
-import { useLongPress } from 'use-long-press';
 import { useAutoplayLivePhotos, useAutoplayVideos } from '../hooks/use.settings';
+import { IS_STANDALONE } from '../common/browser.utils';
 import { useMediaUrl } from '../api/useMediaUrl';
 
 const zIndex = {
@@ -14,9 +14,24 @@ const zIndex = {
 interface Props {
     item: Item;
     isPrimary: boolean;
+    // A finger is resting on the photo, which plays a Live Photo for as long as it stays.
+    isHeld: boolean;
 }
 
-const ItemMedia = ({ item, isPrimary }: Props) => {
+// iOS can refuse to play sound without a finished tap behind it, and a finger still held
+// down is not one. Playing silently is better than not playing.
+const playWithSoundIfAllowed = async (video: HTMLVideoElement) => {
+    video.muted = false;
+    try {
+        await video.play();
+    } catch (error) {
+        if ((error as Error).name !== 'NotAllowedError') throw error;
+        video.muted = true;
+        await video.play();
+    }
+};
+
+const ItemMedia = ({ item, isPrimary, isHeld }: Props) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const livePhotoVideoRef = useRef<HTMLVideoElement>(null);
     const [showLivePhoto, setShowLivePhoto] = useState(false);
@@ -57,6 +72,8 @@ const ItemMedia = ({ item, isPrimary }: Props) => {
         }
     }, [isPrimary, autoplayLivePhotos, isLivePhoto]);
 
+    useEffect(() => setShowLivePhoto(isHeld), [isHeld]);
+
     useEffect(() => {
         if (!livePhotoVideoRef.current || !isLivePhoto) return;
 
@@ -64,7 +81,7 @@ const ItemMedia = ({ item, isPrimary }: Props) => {
 
         if (showLivePhoto && isPrimary) {
             video.currentTime = 0;
-            video.play().catch(() => {
+            playWithSoundIfAllowed(video).catch(() => {
                 setShowLivePhoto(false);
             });
         } else if (showSmoothAnimation) {
@@ -125,14 +142,9 @@ const ItemMedia = ({ item, isPrimary }: Props) => {
         }
     }, [showLivePhoto, showSmoothAnimation, isPrimary, isLivePhoto]);
 
-    const longPressHandlers = useLongPress(() => {
-        setShowLivePhoto(true);
-    });
-
     return (
         <div
-            className={`fixed top-0 bottom-0 left-0 right-0 ${isLivePhoto && showLivePhoto && 'animate-[pulse_0.5s_ease-in-out_1]'}`}
-            {...longPressHandlers()}
+            className={`absolute inset-0 ${isLivePhoto && showLivePhoto ? 'animate-[pulse_0.5s_ease-in-out_1]' : ''}`}
         >
             {imageFile && <>
                 <img
@@ -170,8 +182,7 @@ const ItemMedia = ({ item, isPrimary }: Props) => {
                         objectFit: 'contain',
                         height: '100%',
                         width: '100%',
-                        zIndex: zIndex.previewVideo,
-                        pointerEvents: (showLivePhoto || showSmoothAnimation) ? 'auto' : 'none'
+                        zIndex: zIndex.previewVideo
                     }}
                     onEnded={() => {
                         if (showLivePhoto) {
@@ -181,19 +192,21 @@ const ItemMedia = ({ item, isPrimary }: Props) => {
                 />
             )}
             {videoFile && !isLivePhoto && (
-                <video
-                    ref={videoRef}
-                    playsInline
-                    src={videoPreviewUrl ?? undefined}
-                    controls
-                    style={{
-                        position: 'absolute',
-                        objectFit: 'contain',
-                        height: '100%',
-                        width: '100%',
-                        zIndex: zIndex.previewVideo
-                    }}
-                />
+                // Clear of the viewer's own buttons, which would cover the player's. Sideways
+                // there is no height to spare at the top, so there it only makes room below.
+                <div
+                    className={`absolute left-0 right-0 top-0 portrait:top-14 ${IS_STANDALONE ? 'bottom-[92px] md:bottom-16' : 'bottom-16'}`}
+                    style={{ zIndex: zIndex.previewVideo }}
+                >
+                    <video
+                        ref={videoRef}
+                        data-player
+                        className='size-full object-contain'
+                        playsInline
+                        src={videoPreviewUrl ?? undefined}
+                        controls
+                    />
+                </div>
             )}
         </div>
     );

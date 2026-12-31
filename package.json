@@ -33,8 +33,7 @@
     "react-dom": "^18.3.1",
     "react-hot-toast": "^2.5.1",
     "react-use-measure": "^2.1.1",
-    "thumbhash": "^0.1.1",
-    "use-long-press": "^3.3.0"
+    "thumbhash": "^0.1.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.2",

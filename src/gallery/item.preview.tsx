@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Item } from '../types';
-import { InfoCircle, Heart, HeartSolid, Xmark, Play, Pause } from 'iconoir-react';
+import { Download, InfoCircle, Heart, HeartSolid, Xmark, Play, Pause, ShareIos, Trash } from 'iconoir-react';
 import { useKeyBindings } from '../hooks/use.key.bindings';
 import ItemInfoSheet from './item.info.sheet';
 import { differenceInDays, format } from 'date-fns';
 import { ItemActionMenu } from './item.action.menu';
 import { Ellipsis } from '../common/ellipsis';
-import { animated, useSpring } from '@react-spring/web';
-import { useDrag } from '@use-gesture/react';
+import { DeleteItemsModal } from './delete.items.modal';
+import { ShareFilesModal } from './share.files.modal';
+import { CAN_SHARE_FILES, downloadFiles } from '../common/share.helpers';
+import { PAGE_GAP, useViewerGestures } from './use.viewer.gestures';
 import ItemMedia from './item.media';
 import { useSetFavorite } from '../api/useSetFavorite';
 import { usePhotoAnimations, useSlideshowInterval } from '../hooks/use.settings';
+import { IS_STANDALONE } from '../common/browser.utils';
 import { useIsIdle } from '../hooks/use.is.idle';
 import { useWakeLock } from '../hooks/use.wake.lock';
 
@@ -30,176 +33,71 @@ interface Props {
 const SLIDESHOW_VIDEO_MAX_SECONDS = 15;
 const SLIDESHOW_CONTROLS_HIDE_MS = 2500;
 
+const barClasses = 'absolute left-0 right-0 z-10 text-white pointer-events-none';
+// Clear of the home indicator, as the tab bar is.
+const bottomBarPadding = IS_STANDALONE ? 'pb-10 md:pb-3' : '';
+const buttonClasses = 'flex-none pointer-events-auto cursor-pointer';
+
 const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
     const [showActionMenu, setShowActionMenu] = useState(false);
-    const [isAnimating, setIsAnimating] = useState(false);
+    const [showShareModal, setShowShareModal] = useState(false);
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    // Tapping the photo puts the controls away, and they stay away from one photo to the next.
+    const [controlsDismissed, setControlsDismissed] = useState(false);
+    const [isHeld, setIsHeld] = useState(false);
+    // The last two photos seen. Turning twice in quick succession leaves the first of them
+    // two places away but still on screen.
+    const [trail, setTrail] = useState<number[]>([]);
     const [slideshow, setSlideshow] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const rowRef = useRef<HTMLDivElement>(null);
     const setFavorite = useSetFavorite();
     const [photoAnimationsEnabled] = usePhotoAnimations();
     const [slideshowSeconds] = useSlideshowInterval();
 
     useWakeLock(slideshow);
 
-    // The menu lives among the controls, so they stay while it is open.
-    const controlsHidden = useIsIdle(slideshow && !showInfoSheet && !showActionMenu, SLIDESHOW_CONTROLS_HIDE_MS);
-    const controlsClasses = `transition-[opacity,visibility] duration-300 ${controlsHidden ? 'invisible opacity-0' : ''}`;
-
     const item: Item | undefined = items[itemIndex];
 
-    const [swipeSpring, swipeApi] = useSpring(() => ({ x: 0, y: 0, opacity: 1, scale: 1 }));
-    const currentGestureDirection = useRef<'vertical' | 'horizontal'>();
+    // The menu lives among the controls, so they stay while it is open.
+    const isDialogOpen = showInfoSheet || showActionMenu || showShareModal || showDeleteModal;
+    const isIdle = useIsIdle(slideshow && !isDialogOpen, SLIDESHOW_CONTROLS_HIDE_MS);
+    // A tap on a video goes to its player, so there would be no way to bring them back.
+    const controlsHidden = isIdle || (controlsDismissed && !slideshow && item?.type !== 'video');
+    // Faded rather than made invisible: Safari repaints only the icons themselves when their
+    // visibility changes, leaving the edges of their shadows behind on the photo.
+    const controlsClasses = `will-change-[opacity] transition-opacity duration-300 ${controlsHidden ? 'opacity-0 [&_button]:pointer-events-none' : ''}`;
 
-    const dragBindings = useDrag(async ({ down, movement, event, touches }) => {
-        event.stopPropagation();
+    const hasPrevious = !!onMovePrevious && itemIndex > 0;
+    const hasNext = !!onMoveNext && itemIndex < items.length - 1;
+    const isLivePhoto = item?.type === 'live-photo';
 
-        // Prevent new gestures during animations
-        if (isAnimating) {
-            return;
-        }
-
-        if (touches > 1) {
-            return; // Prevent dragging during pinch gestures
-        }
-        
-        const visualViewport = window.visualViewport;
-        if (visualViewport && visualViewport.scale > 1) {
-            return; // Prevent dragging if zoomed in
-        }
-
-        let [omx, omy] = movement;
-
-        if (!currentGestureDirection.current) {
-            if (Math.abs(omy) > 10) {
-                currentGestureDirection.current = 'vertical';
-            } else if (Math.abs(omx) > 10) {
-                currentGestureDirection.current = 'horizontal';
-            }
-        }
-
-        if (currentGestureDirection.current === 'vertical') {
-            omx = 0;
-        }
-
-        if (currentGestureDirection.current === 'horizontal') {
-            omy = 0;
-        }
-
-
-        // Smoothly transition between swipe and dismiss
-        const dismissPercent = omy / (window.innerHeight / 2);
-        const swipePercent = omx / (window.innerWidth / 2);
-        const mx = omx * (1 - dismissPercent);
-        const my = omy * (1 - swipePercent);
-
-        if (down) {
-            swipeApi.start({
-                x: mx,
-                y: my,
-                opacity: 1 - Math.abs(my) / window.innerHeight,
-                scale: 1 - Math.abs(my) / window.innerHeight,
-                immediate: true
-            });
-            return;
-        }
-
-        if (Math.abs(mx) > window.innerWidth / 6) {
-            // Snap to next/previous if swiped far enough
-            setIsAnimating(true);
-            const direction = mx > 0 ? -1 : 1;
-            if (direction === -1) {
-                await Promise.all(swipeApi.start({
-                    x: window.innerWidth,
-                    config: { tension: 300, clamp: true }
-                }));
-                onMovePrevious?.();
-            } else {
-                await Promise.all(swipeApi.start({
-                    x: -window.innerWidth,
-                    config: { tension: 300, clamp: true }
-                }));
-                onMoveNext?.();
-            }
-            swipeApi.start({ x: 0, immediate: true });
-            setIsAnimating(false);
-        } else if (Math.abs(my) > window.innerHeight / 4) {
-            // Animate closed
-            setIsAnimating(true);
-            await Promise.all(swipeApi.start({
-                x: 0,
-                y: 0,
-                opacity: 0,
-                scale: 0,
-                config: { tension: 300, clamp: true }
-            }));
-
-            onClose?.();
-            setIsAnimating(false);
-        } else {
-            // Reset if swipe is canceled
-            swipeApi.start({
-                x: 0,
-                y: 0,
-                opacity: 1,
-                scale: 1,
-                config: { tension: 300, clamp: true }
-            });
-        }
-
-        if (!down) {
-            currentGestureDirection.current = undefined;
-        }
-    }, {
-        filterTaps: true
+    const { turn } = useViewerGestures({
+        containerRef,
+        stageRef,
+        rowRef,
+        itemId: item?.itemId,
+        hasPrevious,
+        hasNext,
+        onNavigate: direction => {
+            setTrail(([last]) => last === undefined ? [item.itemId] : [item.itemId, last]);
+            direction === 1 ? onMoveNext?.() : onMovePrevious?.();
+        },
+        onClose: onClose ? () => onClose() : undefined,
+        // A slideshow shows and hides them by itself.
+        onTap: () => {
+            if (!slideshow) setControlsDismissed(dismissed => !dismissed);
+        },
+        onHold: isLivePhoto ? setIsHeld : undefined
     });
 
-    let animateMoveNext: Function;
-    let animateMovePrev: Function;
-
-    if (onMoveNext) {
-        animateMoveNext = async () => {
-            if (isAnimating) return;
-            
-            if (photoAnimationsEnabled) {
-                setIsAnimating(true);
-                await Promise.all(swipeApi.start({
-                    x: -window.innerWidth,
-                    config: { tension: 500, clamp: true }
-                }));
-                onMoveNext();
-                swipeApi.start({ x: 0, immediate: true });
-                setIsAnimating(false);
-            } else {
-                onMoveNext();
-            }
-        };
-    }
-
-    if (onMovePrevious) {
-        animateMovePrev = async () => {
-            if (isAnimating) return;
-            
-            if (photoAnimationsEnabled) {
-                setIsAnimating(true);
-                await Promise.all(swipeApi.start({
-                    x: window.innerWidth,
-                    config: { tension: 500, clamp: true }
-                }));
-                onMovePrevious();
-                swipeApi.start({ x: 0, immediate: true });
-                setIsAnimating(false);
-            } else {
-                onMovePrevious();
-            }
-        };
-    }
-
     useKeyBindings([
-        { cmd: ['ArrowLeft'], callback: () => animateMovePrev?.() },
-        { cmd: ['ArrowRight'], callback: () => animateMoveNext?.() },
+        { cmd: ['ArrowLeft'], callback: () => turn(-1, photoAnimationsEnabled) },
+        { cmd: ['ArrowRight'], callback: () => turn(1, photoAnimationsEnabled) },
         { cmd: ['Escape'], callback: () => onClose?.() }
-    ], [onMovePrevious, onMoveNext, onClose]);
+    ], [onMovePrevious, onMoveNext, onClose, photoAnimationsEnabled]);
 
     const startSlideshow = async () => {
         try {
@@ -218,7 +116,8 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     };
 
     useEffect(() => {
-        if (!slideshow) return;
+        // Moving on behind a dialog would change which photo it is about to act on.
+        if (!slideshow || isDialogOpen) return;
 
         const isVideo = item?.type === 'video';
         const durationSeconds = isVideo
@@ -230,7 +129,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
         }, durationSeconds * 1000);
 
         return () => clearTimeout(timeoutId);
-    }, [slideshow, itemIndex, slideshowSeconds]);
+    }, [slideshow, isDialogOpen, itemIndex, slideshowSeconds]);
 
     useEffect(() => {
         const handleFullscreenChange = () => {
@@ -264,11 +163,14 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
         .join(' • ');
 
 
+    const isDeleted = item.deletedTimeUtc !== null;
+
     return (
-        <animated.div
+        // The black fades as the photo is dragged away, showing the page behind it. Touches
+        // are all handled here, so iOS never scrolls or zooms the page underneath.
+        <div
             ref={containerRef}
-            className={`fixed top-0 bottom-0 left-0 right-0 flex z-10 bg-black ${controlsHidden ? 'cursor-none' : ''}`}
-            style={{ opacity: swipeSpring.opacity }}
+            className={`fixed top-0 bottom-0 left-0 right-0 flex z-10 touch-none bg-[rgb(0_0_0/var(--backdrop,1))] ${isIdle ? 'cursor-none' : ''}`}
         >
             {/* An installed iOS app paints the status bar in the colour of a full-width
                 fixed box at the top edge, but keeps the old colour for one that covers the
@@ -276,120 +178,145 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                 reads its colour from the style, so this band hands it black while the
                 background, clipped to an empty content box, paints nothing. */}
             <div className='fixed top-0 left-0 right-0 z-20 pt-3 bg-black bg-clip-content pointer-events-none' />
-            <div
-                {...dragBindings()}
-                className='absolute top-0 left-0 w-full h-full touch-manipulation'
-            >
-                {[itemIndex - 1, itemIndex, itemIndex + 1]
-                    .filter((i) => i >= 0 && i < items.length)
-                    .map((i) => (
-                        <animated.div
-                            // By photo, not position: removing one shifts every
-                            // position after it, and the photo on screen would reload.
-                            key={items[i].itemId}
-                            className='absolute top-0 bottom-0 left-0 right-0'
-                            style={{
-                                x: swipeSpring.x.to((val) => {
-                                    return (i - itemIndex) * window.innerWidth + val;
-                                }),
-                                y: swipeSpring.y,
-                                scale: swipeSpring.scale
-                            }}
-                        >
-                            <ItemMedia
-                                isPrimary={i === itemIndex}
-                                item={items[i]}
-                            />
-                        </animated.div>
-                    ))}
-            </div>
-            <div
-                className={`absolute left-0 top-0 flex z-10 p-3 text-shadow ${controlsClasses}`}>
-                {onClose && (
-                    <Xmark
-                        onClick={() => onClose?.()}
-                        color='white'
-                        height={30}
-                        width={30}
-                        className="mr-3"
-                    />
-                )}
-                <div
-                    className='select-none text-white content-center font-normal'
-                >
-                    <div className='text-base pt-0.5'>
-                        {heading}
-                    </div>
-                    <div className='text-sm'>
-                        {subheading}
-                    </div>
+            <div ref={stageRef} className='absolute inset-0 overflow-hidden'>
+                <div ref={rowRef} className='absolute inset-0'>
+                    {[itemIndex - 2, itemIndex - 1, itemIndex, itemIndex + 1, itemIndex + 2]
+                        .filter((i) => i >= 0 && i < items.length)
+                        .filter((i) => Math.abs(i - itemIndex) < 2 || trail.includes(items[i].itemId))
+                        .map((i) => (
+                            <div
+                                // By photo, not position: removing one shifts every
+                                // position after it, and the photo on screen would reload.
+                                key={items[i].itemId}
+                                data-photo={items[i].itemId}
+                                className='absolute top-0 h-full w-full'
+                                style={{ left: `calc(${i - itemIndex} * (100% + ${PAGE_GAP}px))` }}
+                            >
+                                <ItemMedia
+                                    isPrimary={i === itemIndex}
+                                    isHeld={isHeld && i === itemIndex}
+                                    item={items[i]}
+                                />
+                            </div>
+                        ))}
                 </div>
             </div>
-            <div className={`absolute top-0 right-0 z-10 flex p-3 text-white ${controlsClasses}`}>
-                <button
-                    onClick={() => setShowInfoSheet(true)}
-                    className='ml-3'
-                    title='Info'
-                    aria-label='Info'
-                >
-                    <InfoCircle height={30} width={30} className='text-shadow' />
-                </button>
-                {items.length > 1 && (slideshow ? (
-                    <button onClick={stopSlideshow} className='ml-3' title='Stop slideshow' aria-label='Stop slideshow'>
-                        <Pause height={30} width={30} className='text-shadow' />
-                    </button>
-                ) : (
-                    <button onClick={startSlideshow} className='ml-3' title='Start slideshow' aria-label='Start slideshow'>
-                        <Play height={30} width={30} className='text-shadow' />
-                    </button>
-                ))}
-                {!readonly && !item.isFavorite && (
+            {/* The bars let touches through to the photo, and only their buttons take them. */}
+            <div className={`${barClasses} top-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
+                <div className={`flex items-start gap-3 p-3 ${controlsClasses}`}>
+                    {onClose && (
+                        <button onClick={() => onClose()} className={buttonClasses} title='Close' aria-label='Close'>
+                            <Xmark height={30} width={30} className='text-shadow' />
+                        </button>
+                    )}
+                    <div className='flex-auto min-w-0 select-none text-shadow'>
+                        <div className='text-base pt-0.5 truncate'>
+                            {heading}
+                        </div>
+                        <div className='text-sm truncate'>
+                            {subheading}
+                        </div>
+                    </div>
                     <button
-                        onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: true })}
-                        className='ml-3'
-                        title='Favorite'
-                        aria-label='Favorite'
+                        onClick={() => setShowInfoSheet(true)}
+                        className={buttonClasses}
+                        title='Info'
+                        aria-label='Info'
                     >
-                        <Heart height={30} width={30} className='text-shadow' />
+                        <InfoCircle height={30} width={30} className='text-shadow' />
                     </button>
-                )}
-                {!readonly && item.isFavorite && (
-                    <button
-                        onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: false })}
-                        className='ml-3'
-                        title='Remove favorite'
-                        aria-label='Remove favorite'
-                    >
-                        <HeartSolid height={30} width={30} className='text-shadow' />
-                    </button>
-                )}
-                <button
-                    onClick={() => setShowActionMenu(!showActionMenu)}
-                    className='ml-3'
-                    title='More'
-                    aria-label='More'
-                >
-                    <Ellipsis height={30} width={30} className='text-shadow' />
-                </button>
-                <ItemActionMenu
-                    items={[item]}
-                    albumId={albumId}
-                    isOpen={showActionMenu}
-                    onDismiss={() => setShowActionMenu(false)}
-                    onItemsRemoved={() => {
-                        setShowActionMenu(false);
-                        onItemRemoved?.();
-                    }}
-                    position='bottom'
-                    readonly={!!readonly}
-                />
+                    {items.length > 1 && (slideshow ? (
+                        <button onClick={stopSlideshow} className={buttonClasses} title='Stop slideshow' aria-label='Stop slideshow'>
+                            <Pause height={30} width={30} className='text-shadow' />
+                        </button>
+                    ) : (
+                        <button onClick={startSlideshow} className={buttonClasses} title='Start slideshow' aria-label='Start slideshow'>
+                            <Play height={30} width={30} className='text-shadow' />
+                        </button>
+                    ))}
+                    {/* A recipient of a shared photo has nothing to choose from in here. */}
+                    {!readonly && (
+                        <div className='relative flex flex-none'>
+                            <button
+                                onClick={() => setShowActionMenu(!showActionMenu)}
+                                className={buttonClasses}
+                                title='More'
+                                aria-label='More'
+                            >
+                                <Ellipsis height={30} width={30} className='text-shadow' />
+                            </button>
+                            <div className='pointer-events-auto'>
+                                <ItemActionMenu
+                                    items={[item]}
+                                    albumId={albumId}
+                                    isOpen={showActionMenu}
+                                    onDismiss={() => setShowActionMenu(false)}
+                                    onItemsRemoved={() => {
+                                        setShowActionMenu(false);
+                                        onItemRemoved?.();
+                                    }}
+                                    position='bottom'
+                                    readonly={false}
+                                />
+                            </div>
+                        </div>
+                    )}
+                </div>
             </div>
+            <div className={`${barClasses} bottom-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
+                <div className={`flex justify-between px-5 py-3 ${bottomBarPadding} ${controlsClasses}`}>
+                    {CAN_SHARE_FILES ? (
+                        <button onClick={() => setShowShareModal(true)} className={buttonClasses} title='Share' aria-label='Share'>
+                            <ShareIos height={30} width={30} className='text-shadow' />
+                        </button>
+                    ) : (
+                        <button onClick={() => downloadFiles([item])} className={buttonClasses} title='Download' aria-label='Download'>
+                            <Download height={30} width={30} className='text-shadow' />
+                        </button>
+                    )}
+                    {!readonly && !isDeleted && (
+                        <>
+                            <button
+                                onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: !item.isFavorite })}
+                                className={buttonClasses}
+                                title={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+                                aria-label={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+                            >
+                                {/* Each heart is a layer of its own, since Safari would otherwise
+                                    repaint only part of the other's shadow. */}
+                                <span key={item.isFavorite ? 'solid' : 'outline'} className='block will-change-transform'>
+                                    {item.isFavorite
+                                        ? <HeartSolid height={30} width={30} className='text-shadow' />
+                                        : <Heart height={30} width={30} className='text-shadow' />}
+                                </span>
+                            </button>
+                            <button onClick={() => setShowDeleteModal(true)} className={buttonClasses} title='Delete' aria-label='Delete'>
+                                <Trash height={30} width={30} className='text-shadow' />
+                            </button>
+                        </>
+                    )}
+                </div>
+            </div>
+            <ShareFilesModal
+                items={[item]}
+                isOpen={showShareModal}
+                onDismiss={() => setShowShareModal(false)}
+            />
+            <DeleteItemsModal
+                items={[item]}
+                isOpen={showDeleteModal}
+                onCancel={() => setShowDeleteModal(false)}
+                onDeleteComplete={() => {
+                    setShowDeleteModal(false);
+                    onItemRemoved?.();
+                }}
+            />
             <ItemInfoSheet
                 item={item}
                 isOpen={showInfoSheet}
                 onDismiss={() => setShowInfoSheet(false)}
             />
-        </animated.div>
+        </div>
     );
 };
 

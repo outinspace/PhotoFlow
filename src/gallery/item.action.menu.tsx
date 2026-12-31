@@ -25,11 +25,11 @@ interface Props {
     onActionCompleted?: () => void;
     position: 'top' | 'bottom';
     readonly: boolean;
-    // Off where a favorite button is already on screen beside the menu.
-    showFavorite?: boolean;
+    // Off where share, favorite and delete have buttons of their own on screen.
+    showCommonActions?: boolean;
 }
 
-export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showFavorite }: Props) => {
+export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
@@ -108,14 +108,14 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
     const options = [
         {
             title: `Download ${items.length === 1 ? 'File' : 'Files'}`,
-            visible: !CAN_SHARE_FILES,
+            visible: showCommonActions && !CAN_SHARE_FILES,
             icon: Download,
             className: '',
             onClick: () => downloadFiles(items)
         },
         {
             title: `Share ${items.length === 1 ? 'File' : 'Files'}`,
-            visible: CAN_SHARE_FILES,
+            visible: showCommonActions && CAN_SHARE_FILES,
             icon: ShareIos,
             className: '',
             onClick: () => setShowShareModal(true)
@@ -138,7 +138,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         },
         {
             title: itemsAreFavorites ? 'Remove Favorite' : 'Favorite',
-            visible: showFavorite && !itemsAreDeleted && !readonly,
+            visible: showCommonActions && !itemsAreDeleted && !readonly,
             icon: itemsAreFavorites ? HeartSolid : Heart,
             className: '',
             onClick: () => setFavorite(!itemsAreFavorites)
@@ -176,7 +176,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         },
         {
             title: 'Delete',
-            visible: !itemsAreDeleted && !readonly,
+            visible: showCommonActions && !itemsAreDeleted && !readonly,
             icon: Trash,
             className: 'text-red-500',
             onClick: () => setShowDeleteModal(true)
