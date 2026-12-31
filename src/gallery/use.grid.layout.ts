@@ -1,37 +1,17 @@
 import { RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useGridColumns } from '../hooks/use.settings';
 import { reportGridScroll } from '../common/tile.loader';
+import { clamp, contentHeightOf } from './grid.math';
 
 // Tiles are square and together fill the container width exactly, so the container size and
-// a column count describe the whole layout. Zoom is therefore just a column count, which is
-// what lets a zoom change be undone and redone without losing the scroll position.
+// a column count describe the whole layout, but for how many places are left blank before the
+// first photo. Those shift where the rows wrap, which is how a zoom puts the photo it is
+// centred on in the column it is already in.
 const MIN_TILE_SIZE = 40;
 const MAX_TILE_SIZE = 300;
 
 // Rows rendered outside the viewport.
 const OVERSCAN_PIXELS = 400;
-
-// Extra margin around the area a gesture exposes, covering its quantised pan updates and the
-// frame of lag before the scroll state catches up.
-const PAN_SLACK = 150;
-
-// Leaves room below the last row for the floating buttons.
-const PADDING_END = 100;
-
-export const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-
-// A pinch scales the rows without reflowing them, which changes which part of the grid is on
-// screen. These are the transform's own parameters, so the layout can work out exactly what the
-// scaled surface exposes and render it instead of leaving empty space.
-export interface GridGesture {
-    // How much further the grid can reach on screen: at least the inverse of the scale.
-    spread: number;
-    // The transform origin, in content coordinates.
-    originX: number;
-    originY: number;
-    // The horizontal pan applied alongside the scale. Vertical panning moves the scroll instead.
-    translateX: number;
-}
 
 export interface GridLayout {
     containerWidth: number;
@@ -41,24 +21,21 @@ export interface GridLayout {
     minColumns: number;
     maxColumns: number;
     tileSize: number;
+    // Places left empty before the first photo.
+    blanks: number;
     rowCount: number;
     contentHeight: number;
     // Rows to render, including overscan.
     firstRenderedRow: number;
     lastRenderedRow: number;
-    // Tiles to render either side of a row's own columns, to fill the space a pinch exposes.
-    extraTilesLeft: number;
-    extraTilesRight: number;
     // Rows actually on screen, for the date overlay.
     firstVisibleRow: number;
     lastVisibleRow: number;
-    // The nearest allowed column count: odd, and within bounds.
-    snapColumns: (value: number) => number;
-    // Changes the column count, with the scroll position for the new layout supplied in the
-    // same update. Without that, the first render of the new layout would use the old scroll
-    // offset — a different part of the list entirely — and React would tear down every tile
-    // just to rebuild the right ones a frame later, flashing placeholders on iOS.
-    setColumns: (columns: number, scrollTopAt?: (tileSize: number, columns: number) => number) => void;
+    // Changes the whole arrangement, with the scroll position for it in the same update.
+    // Without that, the first render of the new layout would use the old scroll offset — a
+    // different part of the list entirely — and React would tear down every tile just to
+    // rebuild the right ones a frame later, flashing placeholders on iOS.
+    arrange: (arrangement: { columns: number; blanks: number; scrollTop: number }) => void;
     scrollTo: (offset: number) => void;
 }
 
@@ -76,11 +53,14 @@ const defaultColumns = (width: number, height: number) => {
 export const useGridLayout = (
     scrollContainerRef: RefObject<HTMLDivElement>,
     itemCount: number,
-    gesture: GridGesture | null
+    firstItemId: number | undefined
 ): GridLayout => {
     const [size, setSize] = useState({ width: 0, height: 0 });
     const [scrollTop, setScrollTop] = useState(0);
     const [preferredColumns, setPreferredColumns] = useGridColumns();
+    // Kept with the photo it comes before, so that a different set of photos, filtered or sorted
+    // another way, starts from the top left again.
+    const [chosenBlanks, setChosenBlanks] = useState<{ count: number; before: number | undefined }>({ count: 0, before: undefined });
     // A scroll offset decided alongside a column change, waiting to be applied to the element.
     const pendingScrollRef = useRef<number | null>(null);
 
@@ -128,46 +108,26 @@ export const useGridLayout = (
     const minColumns = rawMin % 2 === 1 ? rawMin : Math.min(rawMin + 1, rawMax);
     const maxColumns = rawMax % 2 === 1 ? rawMax : Math.max(rawMax - 1, minColumns);
 
-    const snapColumns = useCallback((value: number) => {
-        return clamp(2 * Math.round((value - 1) / 2) + 1, minColumns, maxColumns);
-    }, [minColumns, maxColumns]);
-
-    const columns = snapColumns(preferredColumns ?? defaultColumns(width, height));
+    const wantedColumns = preferredColumns ?? defaultColumns(width, height);
+    const columns = clamp(2 * Math.round((wantedColumns - 1) / 2) + 1, minColumns, maxColumns);
     const tileSize = width === 0 ? 0 : width / columns;
-    const rowCount = Math.ceil(itemCount / columns);
+    const blanks = chosenBlanks.before === firstItemId && chosenBlanks.count < columns ? chosenBlanks.count : 0;
+    const rowCount = Math.ceil((itemCount + blanks) / columns);
 
     const lastRow = rowCount - 1;
     const overscanRows = tileSize === 0 ? 0 : Math.ceil(OVERSCAN_PIXELS / tileSize);
     const firstVisibleRow = tileSize === 0 ? 0 : clamp(Math.floor(scrollTop / tileSize), 0, lastRow);
     const lastVisibleRow = tileSize === 0 ? -1 : clamp(Math.floor((scrollTop + height) / tileSize), 0, lastRow);
 
-    // The part of the grid on screen, in layout coordinates. A gesture's transform holds its
-    // origin still, so the view spreads away from that point — further one way than the other
-    // when the gesture is off-centre — and any horizontal pan shifts it sideways on top.
-    let viewTop = scrollTop;
-    let viewBottom = scrollTop + height;
-    let viewLeft = 0;
-    let viewRight = width;
-    if (gesture !== null) {
-        const { spread, originX, originY, translateX } = gesture;
-        viewTop = originY + (scrollTop - originY) * spread - PAN_SLACK;
-        viewBottom = originY + (scrollTop + height - originY) * spread + PAN_SLACK;
-        viewLeft = originX - (originX + translateX) * spread - PAN_SLACK;
-        viewRight = originX + (width - originX - translateX) * spread + PAN_SLACK;
-    }
+    const arrange = useCallback((next: { columns: number; blanks: number; scrollTop: number }) => {
+        if (next.columns !== columns) setPreferredColumns(next.columns);
+        setChosenBlanks({ count: next.blanks, before: firstItemId });
 
-    const setColumns = useCallback((value: number, scrollTopAt?: (tileSize: number, columns: number) => number) => {
-        const columns = snapColumns(value);
-        setPreferredColumns(columns);
-
-        if (scrollTopAt !== undefined) {
-            const target = scrollTopAt(width / columns, columns);
-            pendingScrollRef.current = target;
-            // The state leads the element by one effect, so the very first render of the new
-            // layout already windows the right rows. The element catches up below, before paint.
-            setScrollTop(Math.max(0, target));
-        }
-    }, [setPreferredColumns, snapColumns, width]);
+        pendingScrollRef.current = next.scrollTop;
+        // The state leads the element by one effect, so the very first render of the new
+        // layout already windows the right rows. The element catches up below, before paint.
+        setScrollTop(Math.max(0, next.scrollTop));
+    }, [setPreferredColumns, columns, firstItemId]);
 
     useLayoutEffect(() => {
         if (pendingScrollRef.current === null) return;
@@ -193,16 +153,14 @@ export const useGridLayout = (
         minColumns,
         maxColumns,
         tileSize,
+        blanks,
         rowCount,
-        contentHeight: rowCount * tileSize + PADDING_END,
-        firstRenderedRow: tileSize === 0 ? 0 : Math.max(0, Math.floor(viewTop / tileSize) - overscanRows),
-        lastRenderedRow: tileSize === 0 ? -1 : Math.min(lastRow, Math.floor(viewBottom / tileSize) + overscanRows),
-        extraTilesLeft: tileSize === 0 ? 0 : Math.max(0, Math.ceil(-viewLeft / tileSize)),
-        extraTilesRight: tileSize === 0 ? 0 : Math.max(0, Math.ceil((viewRight - width) / tileSize)),
+        contentHeight: contentHeightOf(itemCount, columns, blanks, tileSize),
+        firstRenderedRow: tileSize === 0 ? 0 : Math.max(0, Math.floor(scrollTop / tileSize) - overscanRows),
+        lastRenderedRow: tileSize === 0 ? -1 : Math.min(lastRow, Math.floor((scrollTop + height) / tileSize) + overscanRows),
         firstVisibleRow,
         lastVisibleRow,
-        snapColumns,
-        setColumns,
+        arrange,
         scrollTo
     };
 };

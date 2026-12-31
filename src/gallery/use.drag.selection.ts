@@ -1,5 +1,6 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { GridLayout, clamp } from './use.grid.layout';
+import { GridLayout } from './use.grid.layout';
+import { clamp } from './grid.math';
 
 const LONG_PRESS_MS = 400;
 
@@ -50,13 +51,13 @@ export const useDragSelection = ({ scrollContainerRef, layout, itemCount, onStar
         let endIndex = 0;
 
         const indexAt = ({ x, y }: { x: number; y: number }, exact: boolean) => {
-            const { layout: { tileSize, columns }, itemCount } = latest.current;
+            const { layout: { tileSize, columns, blanks }, itemCount } = latest.current;
             if (tileSize === 0 || itemCount === 0) return null;
 
             const bounds = element.getBoundingClientRect();
             const row = Math.floor((element.scrollTop + y - bounds.top) / tileSize);
             const column = clamp(Math.floor((x - bounds.left) / tileSize), 0, columns - 1);
-            const index = row * columns + column;
+            const index = row * columns + column - blanks;
             if (exact && (index < 0 || index >= itemCount)) return null;
             return clamp(index, 0, itemCount - 1);
         };

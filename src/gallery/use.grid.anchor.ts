@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Item } from '../types';
-import { GridLayout, clamp } from './use.grid.layout';
+import { GridLayout } from './use.grid.layout';
+import { clamp, rowOf } from './grid.math';
 
 // Scrolling is only ever restored by item, never by pixel offset: the column count, and so
 // every row offset, differs between devices, zoom levels and orientations.
@@ -12,31 +13,31 @@ export interface GridAnchor {
     offsetY: number;
 }
 
-// The item at a point in the viewport, plus enough detail to put it back there afterwards.
-// scrollTop is passed in rather than read off the layout because a gesture has to use the live
-// value from the DOM: the layout's copy lags by up to a frame while the list is still moving.
-export const computeAnchor = (layout: GridLayout, scrollTop: number, offsetX: number, offsetY: number, itemCount: number): GridAnchor => {
-    const { tileSize, columns, rowCount } = layout;
+// The item in the middle of the viewport, plus enough detail to put it back there afterwards.
+const centreAnchor = (layout: GridLayout, itemCount: number): GridAnchor => {
+    const { tileSize, columns, blanks, rowCount } = layout;
 
-    const contentY = scrollTop + offsetY;
+    const offsetY = layout.containerHeight / 2;
+    const contentY = layout.scrollTop + offsetY;
     const row = clamp(Math.floor(contentY / tileSize), 0, rowCount - 1);
-    const column = clamp(Math.floor(offsetX / tileSize), 0, columns - 1);
+    const itemIndex = clamp(row * columns + Math.floor(columns / 2) - blanks, 0, itemCount - 1);
 
     return {
-        itemIndex: Math.min(itemCount - 1, row * columns + column),
-        rowFraction: contentY / tileSize - row,
+        itemIndex,
+        rowFraction: contentY / tileSize - rowOf(itemIndex, columns, blanks),
         offsetY
     };
 };
 
-export const anchorScrollTop = (anchor: GridAnchor, tileSize: number, columns: number) =>
-    (Math.floor(anchor.itemIndex / columns) + anchor.rowFraction) * tileSize - anchor.offsetY;
+const anchorScrollTop = (anchor: GridAnchor, tileSize: number, columns: number, blanks: number) =>
+    (rowOf(anchor.itemIndex, columns, blanks) + anchor.rowFraction) * tileSize - anchor.offsetY;
 
 const ANCHOR_PARAM = 'anchorItemId';
 
-// Where in its row the anchor sat, for coming back to a page within the session. The URL only
-// says which item, which would leave the grid up to half a tile from where it was.
-const rowFractions = new Map<string, { itemId: number; rowFraction: number }>();
+// Where in its row the anchor sat and how the rows were wrapped, for coming back to a page
+// within the session. The URL only says which item, which would leave the grid up to half a
+// tile from where it was.
+const places = new Map<string, { itemId: number; rowFraction: number; columns: number; blanks: number }>();
 
 // Writing the anchor to the URL is delayed until scrolling settles: Safari rate-limits
 // history updates, and where the user pauses is the only position worth remembering.
@@ -54,9 +55,12 @@ interface Options {
     // leaves the grid on that photo rather than back at the top.
     fallbackItemId: number | null;
     enableUrlPersistence: boolean;
+    // Opening a photo adds a history entry and closing it goes back to the one before, whose
+    // address still says where the grid was then. It may have moved since.
+    isPreviewing: boolean;
 }
 
-export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersistence }: Options) => {
+export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersistence, isPreviewing }: Options) => {
     const centreAnchorRef = useRef<GridAnchor | null>(null);
     const didRestoreRef = useRef(false);
     const appliedWidthRef = useRef(layout.containerWidth);
@@ -78,15 +82,17 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
         const itemIndex = items.findIndex(item => item.itemId === itemId);
         if (itemIndex === -1) return;
 
-        const remembered = rowFractions.get(window.location.pathname);
-        const rowFraction = remembered?.itemId === itemId ? remembered.rowFraction : 0.5;
-        const anchor = { itemIndex, rowFraction, offsetY: layout.containerHeight / 2 };
-        layout.scrollTo(anchorScrollTop(anchor, layout.tileSize, layout.columns));
+        const { tileSize, columns } = layout;
+        const place = places.get(window.location.pathname);
+        const remembered = place?.itemId === itemId ? place : undefined;
+        const blanks = remembered?.columns === columns ? remembered.blanks : 0;
+        const anchor = { itemIndex, rowFraction: remembered?.rowFraction ?? 0.5, offsetY: layout.containerHeight / 2 };
+        layout.arrange({ columns, blanks, scrollTop: anchorScrollTop(anchor, tileSize, columns, blanks) });
     });
 
     // After a container resize (rotation, sidebar), put whatever was in the middle of the
     // viewport back there before the browser paints. Zoom changes don't come through here —
-    // setColumns takes the corrected scroll position in the same update.
+    // arrange takes the corrected scroll position in the same update.
     useLayoutEffect(() => {
         if (appliedWidthRef.current === layout.containerWidth) return;
         appliedWidthRef.current = layout.containerWidth;
@@ -94,13 +100,13 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
         const centre = centreAnchorRef.current;
         if (centre === null || layout.tileSize === 0) return;
 
-        layout.scrollTo(anchorScrollTop({ ...centre, offsetY: layout.containerHeight / 2 }, layout.tileSize, layout.columns));
+        layout.scrollTo(anchorScrollTop({ ...centre, offsetY: layout.containerHeight / 2 }, layout.tileSize, layout.columns, layout.blanks));
     });
 
     useEffect(() => {
         if (layout.tileSize === 0 || items.length === 0) return;
 
-        const anchor = computeAnchor(layout, layout.scrollTop, layout.containerWidth / 2, layout.containerHeight / 2, items.length);
+        const anchor = centreAnchor(layout, items.length);
         centreAnchorRef.current = anchor;
 
         if (!enableUrlPersistence) return;
@@ -111,7 +117,7 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
 
             const { itemId } = items[anchor.itemIndex];
             const url = new URL(window.location.href);
-            rowFractions.set(url.pathname, { itemId, rowFraction: anchor.rowFraction });
+            places.set(url.pathname, { itemId, rowFraction: anchor.rowFraction, columns: layout.columns, blanks: layout.blanks });
             url.searchParams.set(ANCHOR_PARAM, itemId.toString());
             window.history.replaceState(window.history.state, '', url.toString());
         };
@@ -125,9 +131,11 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
     }, [
         items,
         enableUrlPersistence,
+        isPreviewing,
         layout.scrollTop,
         layout.tileSize,
         layout.columns,
+        layout.blanks,
         layout.containerWidth,
         layout.containerHeight
     ]);

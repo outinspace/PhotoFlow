@@ -3,6 +3,7 @@ import { Item } from '../types';
 import { HeartSolid } from 'iconoir-react';
 import { observeVisibility } from '../common/visibility.observer';
 import { loadTile } from '../common/tile.loader';
+import { loadedTileSources, rememberPicture } from '../common/tile.pictures';
 import { useThumbHashDataUrl } from '../common/thumb.hash.cache';
 import { useMediaUrl } from '../api/useMediaUrl';
 
@@ -10,15 +11,6 @@ const PLACEHOLDER_COLORS = Array.from({ length: 20 }, (_, i) => {
     const alpha = 0.9 + (i * 0.005);
     return `rgba(0,0,0,${alpha})`;
 });
-
-// Every tile remounts when the grid reflows at a new column count, and going back through the
-// placeholder for an image the browser still has cached reads as a flash of blur. Remembering
-// which tiles have loaded lets those come straight back at full quality instead.
-//
-// Keyed by the bucket key rather than the signed URL. A signature is only good for
-// a day, so keying on the URL would treat every tile as new each morning and fade
-// the whole grid back in.
-const loadedTileSources = new Set<string>();
 
 // A picture that arrives this soon came from the cache, and fading it in would only
 // make something already here look slow.
@@ -99,6 +91,14 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
         };
     }, [item.primaryFile.tileImageSource, tileUrl]);
 
+    // For the canvas that stands in for the grid while it is zoomed.
+    useEffect(() => {
+        const source = item.primaryFile.tileImageSource;
+        if (source && imageLoaded && imgRef.current?.getAttribute('src')) {
+            rememberPicture(source, imgRef.current, tileSize);
+        }
+    }, [item.primaryFile.tileImageSource, imageLoaded, tileSize]);
+
     return (
         <div
             ref={tileRef}
@@ -146,6 +146,7 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
                     const source = item.primaryFile.tileImageSource;
                     if (source && imgRef.current?.getAttribute('src')) {
                         loadedTileSources.add(source);
+                        rememberPicture(source, imgRef.current, tileSize);
                         if (performance.now() - requestedAtRef.current < INSTANT_LOAD_MS) {
                             setFadeIn(false);
                         }
@@ -176,7 +177,7 @@ export const ItemTile = memo(({ item, onClick, tileSize, isSelected }: Props) =>
     );
 });
 
-function formatVideoSeconds(inputSeconds: number | null) {
+export function formatVideoSeconds(inputSeconds: number | null) {
     if (!inputSeconds) {
         return '';
     }
