@@ -10,6 +10,7 @@ import { PersistedClient, Persister } from '@tanstack/query-persist-client-core'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Toaster } from 'react-hot-toast';
 import { GlobalLoadingBar } from './components/LoadingBar';
+import { UpdateBanner } from './common/update.banner';
 
 export function createIDBPersister(idbValidKey: IDBValidKey) {
     return {
@@ -71,8 +72,11 @@ const App = () => {
                 <GlobalLoadingBar />
                 {/* The body's colour again, so an installed iOS app paints the status bar
                     in it rather than whatever it first sampled there. See #root in index.css. */}
-                <div className='absolute top-0 left-0 flex h-dvh w-screen overflow-auto bg-slate-50'>
-                    <RouterProvider router={router} />
+                <div className='absolute top-0 left-0 flex flex-col h-dvh w-screen bg-slate-50'>
+                    <UpdateBanner />
+                    <div className='flex flex-auto min-h-0 overflow-auto'>
+                        <RouterProvider router={router} />
+                    </div>
                 </div>
             </PersistQueryClientProvider>
             <Toaster />

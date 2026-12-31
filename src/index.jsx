@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import * as Sentry from "@sentry/react";
 import App from './app';
+import { watchForUpdates } from './common/app.update';
 import { reloadOnStaleChunk } from './common/stale.chunk';
 
 Sentry.init({
@@ -14,6 +15,7 @@ Sentry.init({
 });
 
 reloadOnStaleChunk();
+watchForUpdates();
 
 const root = createRoot(document.getElementById('root'));
 root.render(<App />);
