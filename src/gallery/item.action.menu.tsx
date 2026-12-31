@@ -9,7 +9,7 @@ import { AddToAlbumModal } from './add.to.album.modal';
 import { CreateAlbumModal } from './create.album.modal';
 import { ActionMenu } from '../common/action.menu';
 import { CAN_SHARE_FILES, downloadFiles } from '../common/share.helpers';
-import { shareFiles } from '../common/share.toast';
+import { shareFiles, shareLink } from '../common/share.toast';
 import { buildShareUrl, describeLinkExpiry, publishItemShare } from '../storage/sharing';
 import { DeleteItemsModal } from './delete.items.modal';
 
@@ -39,31 +39,13 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
     const reprocessMutation = useReprocessItems();
     const setFavoriteMutation = useSetFavorite();
 
-    const getPublicUrl = async () => {
-        const item = items[0];
-        if (!item?.primaryFile) {
-            return;
-        }
-
-        // Publishing writes the standalone share document and hands back a
-        // presigned URL for it; without that the link would resolve to nothing
-        // for anyone but the owner.
-        return buildShareUrl('/p/i', await publishItemShare(item));
-    }
-
-    const sharePublicLink = async () => {
-        const url = await getPublicUrl();
-        if (!url) {
-            return;
-        }
-        navigator.share({ url });
-    }
+    // Publishing writes the standalone share document and hands back a
+    // presigned URL for it; without that the link would resolve to nothing
+    // for anyone but the owner.
+    const getPublicUrl = async () => buildShareUrl('/p/i', await publishItemShare(items[0]));
 
     const openPublicLink = async () => {
-        const url = await getPublicUrl();
-        if (url) {
-            window.open(url, '_blank');
-        }
+        window.open(await getPublicUrl(), '_blank');
     }
 
     const handleItemsRemoved = () => {
@@ -128,7 +110,10 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
             visible: items.length === 1 && !readonly && CAN_SHARE_FILES,
             icon: Link,
             className: '',
-            onClick: () => sharePublicLink()
+            onClick: () => {
+                onDismiss();
+                shareLink(getPublicUrl);
+            }
         },
         {
             title: `Open Public Link`,

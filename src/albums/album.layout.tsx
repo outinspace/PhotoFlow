@@ -10,7 +10,7 @@ import { DeleteAlbumModal } from './delete.album.modal';
 import { EditAlbumModal } from './edit.album.modal';
 import { ActionMenu } from '../common/action.menu';
 import { Ellipsis } from '../common/ellipsis';
-import toast from 'react-hot-toast';
+import { shareLink } from '../common/share.toast';
 
 export const AlbumLayout = () => {
     const navigate = useNavigate();
@@ -35,30 +35,11 @@ export const AlbumLayout = () => {
         return;
     }
 
-    const getPublicLink = async () => {
-        const documentUrl = await shareAlbumMutation.mutateAsync(album.albumId).catch(() => null);
-        if (!documentUrl) {
-            return;
-        }
-
-        return buildShareUrl('/p/a', documentUrl);
-    }
-
-    const sharePublicLink = async () => {
-        const url = await getPublicLink();
-        if (!url) {
-            return;
-        }
-
-        if (!!navigator.share) {
-            navigator.share({ url });
-        } else {
-            toast.error('Your Web Browser does not support sharing.');
-        }
-    }
+    const getPublicLink = async () =>
+        buildShareUrl('/p/a', await shareAlbumMutation.mutateAsync(album.albumId));
 
     const openPublicLink = async () => {
-        const url = await getPublicLink();
+        const url = await getPublicLink().catch(() => null);
         if (!url) {
             return;
         }
@@ -79,7 +60,7 @@ export const AlbumLayout = () => {
         {
             title: 'Share Public Link',
             detail: describeLinkExpiry(),
-            onClick: () => sharePublicLink(),
+            onClick: () => shareLink(getPublicLink),
             visible: sharingSupported,
             icon: ShareIos
         },

@@ -99,3 +99,10 @@ export const shareFiles = (items: Item[]) => {
         prepare: async (signal, onProgress) => ({ files: await downloadForSharing(items, signal, onProgress) })
     });
 };
+
+export const shareLink = (getUrl: () => Promise<string>) => shareWithToast({
+    loading: 'Preparing link…',
+    ready: 'Link ready',
+    failed: 'Could not prepare the link.',
+    prepare: async () => ({ url: await getUrl() })
+});
