@@ -7,8 +7,8 @@ import { differenceInDays, format } from 'date-fns';
 import { ItemActionMenu } from './item.action.menu';
 import { Ellipsis } from '../common/ellipsis';
 import { DeleteItemsModal } from './delete.items.modal';
-import { ShareFilesModal } from './share.files.modal';
 import { CAN_SHARE_FILES, downloadFiles } from '../common/share.helpers';
+import { shareFiles } from '../common/share.toast';
 import { PAGE_GAP, useViewerGestures } from './use.viewer.gestures';
 import ItemMedia from './item.media';
 import { useSetFavorite } from '../api/useSetFavorite';
@@ -41,7 +41,6 @@ const buttonClasses = 'flex-none pointer-events-auto cursor-pointer';
 const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
     const [showActionMenu, setShowActionMenu] = useState(false);
-    const [showShareModal, setShowShareModal] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     // Tapping the photo puts the controls away, and they stay away from one photo to the next.
     const [controlsDismissed, setControlsDismissed] = useState(false);
@@ -62,7 +61,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const item: Item | undefined = items[itemIndex];
 
     // The menu lives among the controls, so they stay while it is open.
-    const isDialogOpen = showInfoSheet || showActionMenu || showShareModal || showDeleteModal;
+    const isDialogOpen = showInfoSheet || showActionMenu || showDeleteModal;
     const isIdle = useIsIdle(slideshow && !isDialogOpen, SLIDESHOW_CONTROLS_HIDE_MS);
     // A tap on a video goes to its player, so there would be no way to bring them back.
     const controlsHidden = isIdle || (controlsDismissed && !slideshow && item?.type !== 'video');
@@ -266,7 +265,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
             <div className={`${barClasses} bottom-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
                 <div className={`flex justify-between px-5 py-3 ${bottomBarPadding} ${controlsClasses}`}>
                     {CAN_SHARE_FILES ? (
-                        <button onClick={() => setShowShareModal(true)} className={buttonClasses} title='Share' aria-label='Share'>
+                        <button onClick={() => shareFiles([item])} className={buttonClasses} title='Share' aria-label='Share'>
                             <ShareIos height={30} width={30} className='text-shadow' />
                         </button>
                     ) : (
@@ -297,11 +296,6 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     )}
                 </div>
             </div>
-            <ShareFilesModal
-                items={[item]}
-                isOpen={showShareModal}
-                onDismiss={() => setShowShareModal(false)}
-            />
             <DeleteItemsModal
                 items={[item]}
                 isOpen={showDeleteModal}

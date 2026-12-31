@@ -9,9 +9,9 @@ import { AddToAlbumModal } from './add.to.album.modal';
 import { CreateAlbumModal } from './create.album.modal';
 import { ActionMenu } from '../common/action.menu';
 import { CAN_SHARE_FILES, downloadFiles } from '../common/share.helpers';
+import { shareFiles } from '../common/share.toast';
 import { buildShareUrl, describeLinkExpiry, publishItemShare } from '../storage/sharing';
 import { DeleteItemsModal } from './delete.items.modal';
-import { ShareFilesModal } from './share.files.modal';
 
 interface Props {
     items: Item[];
@@ -31,7 +31,6 @@ interface Props {
 
 export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
-    const [showShareModal, setShowShareModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
     const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
 
@@ -97,7 +96,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         });
     }
 
-    const showMenu = !showDeleteModal && !showShareModal && !showAddToAlbumModal && !showCreateAlbumModal;
+    const showMenu = !showDeleteModal && !showAddToAlbumModal && !showCreateAlbumModal;
 
     const itemsAreDeleted = useMemo(() => items.every(item => item.deletedTimeUtc !== null), [items]);
 
@@ -118,7 +117,10 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
             visible: showCommonActions && CAN_SHARE_FILES,
             icon: ShareIos,
             className: '',
-            onClick: () => setShowShareModal(true)
+            onClick: () => {
+                onDismiss();
+                shareFiles(items);
+            }
         },
         {
             title: `Share Public Link`,
@@ -198,14 +200,6 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
                 onDismiss={onDismiss}
                 position={position}
                 options={options}
-            />
-            <ShareFilesModal
-                items={items}
-                isOpen={showShareModal}
-                onDismiss={() => {
-                    setShowShareModal(false);
-                    onDismiss();
-                }}
             />
             <DeleteItemsModal
                 isOpen={showDeleteModal}
