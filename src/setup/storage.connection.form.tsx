@@ -29,12 +29,13 @@ const Field = ({ label, hint, value, onChange, type = 'text', placeholder }: {
     <label className='block'>
         <span className='block text-sm/6 font-medium text-gray-900'>{label}</span>
         {hint && <span className='mb-1 block text-xs text-gray-500'>{hint}</span>}
+        {/* iOS zooms the page in on any field with text under 16px, and leaves it zoomed. */}
         <input
             type={type}
             value={value}
             placeholder={placeholder}
             onChange={event => onChange(event.target.value)}
-            className='mt-1 block w-full rounded-md border-0 p-2 font-mono text-sm text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-sky-500'
+            className='mt-1 block w-full rounded-md border-0 p-2 font-mono text-base text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-sky-500'
         />
     </label>
 );
