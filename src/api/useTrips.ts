@@ -283,8 +283,10 @@ export const useTrips = (): Trip[] => {
     const { data: detectedTrips } = useQuery({
         queryKey: ['trips'],
         staleTime: STALE_TIME_MS,
-        enabled: !!items,
-        queryFn: () => items ? detectTrips(items) : []
+        // The library is empty until it has loaded, and the trips found in that would be
+        // none at all, kept for the week.
+        enabled: items.length > 0,
+        queryFn: () => detectTrips(items)
     });
 
     // Only the grouping is cached, so the items themselves are always the current ones
