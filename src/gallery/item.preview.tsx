@@ -315,6 +315,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                 item={item}
                 isOpen={showInfoSheet}
                 onDismiss={() => setShowInfoSheet(false)}
+                readonly={readonly}
             />
         </div>
     );

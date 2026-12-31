@@ -10,14 +10,20 @@ import { BottomSheet } from '../common/bottom.sheet';
 import { format } from 'date-fns';
 import { downloadFile } from '../common/share.helpers';
 import { isConfigured } from '../storage/config';
+import { SimilarStrip } from '../similar/similar.strip';
 
 interface Props {
     item: Item;
     isOpen: boolean;
     onDismiss: () => any;
+    readonly?: boolean;
 }
 
-const ItemInfoSheet = ({ item, isOpen, onDismiss }: Props) => {
+const ItemInfoSheet = ({ item, isOpen, onDismiss, readonly }: Props) => {
+    // Matches come from the owner's whole library, which someone opening a share link
+    // cannot read. A deleted photo is left out of the library, so it has none.
+    const canFindSimilar = !readonly && isConfigured() && !item.deletedTimeUtc;
+
     return (
         <BottomSheet
             isOpen={isOpen}
@@ -25,8 +31,9 @@ const ItemInfoSheet = ({ item, isOpen, onDismiss }: Props) => {
         >
             <div className='flex-auto p-4'>
                 <BasicInfo item={item} />
-                <CameraMetadata item={item} />
                 <LocationMetadata item={item} />
+                {canFindSimilar && <SimilarStrip key={item.itemId} item={item} isOpen={isOpen} />}
+                <CameraMetadata item={item} />
                 <FileMetadata item={item} />
             </div>
         </BottomSheet>

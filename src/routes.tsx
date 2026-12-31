@@ -19,6 +19,7 @@ import MemoriesLayout from "./memories/memories.layout";
 import { OnThisDayLayout } from "./memories/on.this.day.layout";
 import { TripLayout } from "./memories/trip.layout";
 import { YearLayout } from "./memories/year.layout";
+import { SimilarLayout } from "./similar/similar.layout";
 import { getDefaultToMemories } from "./hooks/use.settings";
 import { isConfigured } from "./storage/config";
 import { IS_STANDALONE } from "./common/browser.utils";
@@ -135,6 +136,16 @@ export const onThisDayRoute = createRoute({
     )
 });
 
+export const similarRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/similar/$itemId',
+    component: () => (
+        <NavigationLayout>
+            <SimilarLayout />
+        </NavigationLayout>
+    )
+});
+
 export const searchRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/search',
@@ -232,6 +243,7 @@ const routeTree = rootRoute.addChildren([
     yearRoute,
     tripRoute,
     onThisDayRoute,
+    similarRoute,
     searchRoute,
     menuRoute,
     recentlyDeletedRoute,

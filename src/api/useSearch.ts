@@ -23,7 +23,7 @@ const RESULT_LIMIT = 500;
 // Roughly half a kilobyte per photo, so a large library is some tens of megabytes
 // the first time and only the changed months after that. Held for the session rather
 // than read back per keystroke.
-const useVectors = (enabled: boolean) => {
+export const useVectors = (enabled: boolean) => {
     const { data: catalog } = useCatalog();
 
     return useQuery({

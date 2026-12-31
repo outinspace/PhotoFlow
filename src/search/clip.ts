@@ -172,6 +172,23 @@ export const rankBySimilarity = (query: Float32Array, vectors: ItemVector[], min
     return scored.slice(0, limit);
 };
 
+/**
+ * The photos most like one already in the library, best first. Compares stored vectors
+ * with each other, so unlike a search it needs no text model. Null when the photo has
+ * no vector, which is how it stays until the worker has processed it.
+ */
+export const findSimilar = (itemId: number, vectors: ItemVector[], minScore: number, limit: number) => {
+    const own = vectors.find(candidate => candidate.itemId === itemId);
+    if (!own) {
+        return null;
+    }
+
+    // One extra, because the best match for a photo is always itself.
+    return rankBySimilarity(own.vector, vectors, minScore, limit + 1)
+        .filter(result => result.itemId !== itemId)
+        .slice(0, limit);
+};
+
 const dot = (a: Float32Array, b: Float32Array) => {
     let sum = 0;
     for (let i = 0; i < a.length; i++) {
