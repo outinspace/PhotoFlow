@@ -7,7 +7,7 @@ import ItemGrid from '../gallery/item.grid';
 import ItemPreview from '../gallery/item.preview';
 import { ItemTile } from '../gallery/item.tile';
 import { itemIdAfterRemoval, usePreviewItem } from '../gallery/use.preview.item';
-import { similarMessages } from './similar.strip';
+import { similarMessages } from './similar.section';
 
 const TILE_SIZE = 80;
 

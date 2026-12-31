@@ -6,8 +6,10 @@ import { SimilarStatus, useSimilarItems } from '../api/useSimilarItems';
 import { ItemTile } from '../gallery/item.tile';
 import { Item } from '../types';
 
-const STRIP_LENGTH = 15;
-const TILE_SIZE = 96;
+// Two rows of four.
+const SHOWN = 8;
+// Roughly what a tile comes out at on a phone, which sizes what is drawn over the photo.
+const TILE_SIZE = 80;
 
 export const similarMessages: Record<Exclude<SimilarStatus, 'loading'>, string> = {
     ready: 'No similar photos found.',
@@ -20,18 +22,18 @@ interface Props {
     isOpen: boolean;
 }
 
-export const SimilarStrip = ({ item, isOpen }: Props) => {
+export const SimilarSection = ({ item, isOpen }: Props) => {
     const navigate = useNavigate();
 
     // The sheet stays mounted behind every photo, so the work waits until it is opened.
-    // From then on it is kept, or the strip would empty while the sheet slides away.
+    // From then on it is kept, or the grid would empty while the sheet slides away.
     const hasOpened = useRef(false);
     if (isOpen) hasOpened.current = true;
 
     const { status, sameDay, otherDays } = useSimilarItems(item, hasOpened.current);
 
     // Other days first: the rest of the same burst is a swipe away already.
-    const matches = [...otherDays, ...sameDay].slice(0, STRIP_LENGTH);
+    const matches = [...otherDays, ...sameDay].slice(0, SHOWN);
 
     const openAll = (previewItemId?: number) => navigate({
         to: '/similar/$itemId',
@@ -51,20 +53,20 @@ export const SimilarStrip = ({ item, isOpen }: Props) => {
                 )}
             </div>
             {status === 'loading' || matches.length > 0 ? (
-                // Out to the edges of the sheet, so photos run off it rather than stopping short.
-                <div className='flex gap-0.5 overflow-x-auto -mx-7 px-7'>
-                    {status === 'loading' && Array.from({ length: 5 }, (_, i) => (
-                        <div key={i} className='flex-none bg-slate-200' style={{ width: TILE_SIZE, height: TILE_SIZE }} />
+                <div className='grid grid-cols-4 gap-0.5 overflow-hidden rounded'>
+                    {status === 'loading' && Array.from({ length: SHOWN }, (_, i) => (
+                        <div key={i} className='aspect-square bg-slate-200' />
                     ))}
                     {matches.map(match => (
                         <button
                             key={match.itemId}
-                            className='flex-none cursor-pointer'
-                            style={{ width: TILE_SIZE, height: TILE_SIZE }}
+                            className='relative aspect-square cursor-pointer'
                             onClick={() => openAll(match.itemId)}
                             aria-label={`Open similar photo from ${format(match.captureTime, 'MMMM d, yyyy')}`}
                         >
-                            <ItemTile item={match} tileSize={TILE_SIZE} onClick={ignoreClick} isSelected={false} />
+                            <div className='absolute inset-0'>
+                                <ItemTile item={match} tileSize={TILE_SIZE} onClick={ignoreClick} isSelected={false} />
+                            </div>
                         </button>
                     ))}
                 </div>

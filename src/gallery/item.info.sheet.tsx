@@ -10,7 +10,7 @@ import { BottomSheet } from '../common/bottom.sheet';
 import { format } from 'date-fns';
 import { downloadFile } from '../common/share.helpers';
 import { isConfigured } from '../storage/config';
-import { SimilarStrip } from '../similar/similar.strip';
+import { SimilarSection } from '../similar/similar.section';
 
 interface Props {
     item: Item;
@@ -32,7 +32,7 @@ const ItemInfoSheet = ({ item, isOpen, onDismiss, readonly }: Props) => {
             <div className='flex-auto p-4'>
                 <BasicInfo item={item} />
                 <LocationMetadata item={item} />
-                {canFindSimilar && <SimilarStrip key={item.itemId} item={item} isOpen={isOpen} />}
+                {canFindSimilar && <SimilarSection key={item.itemId} item={item} isOpen={isOpen} />}
                 <CameraMetadata item={item} />
                 <FileMetadata item={item} />
             </div>
