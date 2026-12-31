@@ -63,7 +63,8 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const setFavorite = useSetFavorite();
     const [photoAnimationsEnabled] = usePhotoAnimations();
     const [slideshowSeconds] = useSlideshowInterval();
-    // A thumb reaches the bottom of a phone best. With a mouse, the same actions are in the menu.
+    // A thumb reaches the bottom of a phone best. With a mouse, Info and
+    // Favorite are at the top and the rest are in the menu.
     const isTouchscreen = useIsTouchscreen();
 
     useWakeLock(slideshow);
@@ -185,6 +186,23 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
         </button>
     );
 
+    const favoriteButton = !readonly && !isDeleted && (
+        <button
+            onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: !item.isFavorite })}
+            className={buttonClasses}
+            title={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+            aria-label={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+        >
+            {/* Each heart is a layer of its own, since Safari would otherwise
+                repaint only part of the other's shadow. */}
+            <span key={item.isFavorite ? 'solid' : 'outline'} className='block will-change-transform'>
+                {item.isFavorite
+                    ? <HeartSolid height={30} width={30} className='text-shadow' />
+                    : <Heart height={30} width={30} className='text-shadow' />}
+            </span>
+        </button>
+    );
+
     return (
         // The black fades as the photo is dragged away, showing the page behind it. Touches
         // are all handled here, so iOS never scrolls or zooms the page underneath.
@@ -235,22 +253,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                                 <Download height={30} width={30} className='text-shadow' />
                             </button>
                         )}
-                        {!readonly && !isDeleted && (
-                            <button
-                                onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: !item.isFavorite })}
-                                className={buttonClasses}
-                                title={item.isFavorite ? 'Remove favorite' : 'Favorite'}
-                                aria-label={item.isFavorite ? 'Remove favorite' : 'Favorite'}
-                            >
-                                {/* Each heart is a layer of its own, since Safari would otherwise
-                                    repaint only part of the other's shadow. */}
-                                <span key={item.isFavorite ? 'solid' : 'outline'} className='block will-change-transform'>
-                                    {item.isFavorite
-                                        ? <HeartSolid height={30} width={30} className='text-shadow' />
-                                        : <Heart height={30} width={30} className='text-shadow' />}
-                                </span>
-                            </button>
-                        )}
+                        {favoriteButton}
                         {infoButton}
                         {!readonly && !isDeleted && (
                             <button onClick={() => setShowDeleteModal(true)} className={buttonClasses} title='Delete' aria-label='Delete'>
@@ -279,6 +282,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                     </div>
                     <div className={`flex flex-none gap-3 ${controlsClasses}`}>
                         {!isTouchscreen && infoButton}
+                        {!isTouchscreen && favoriteButton}
                         {hasMenu && (
                             <div className='relative flex flex-none'>
                                 <button
@@ -303,6 +307,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                                         position='bottom'
                                         readonly={!!readonly}
                                         showCommonActions={!isTouchscreen}
+                                        hideFavorite
                                         slideshow={hasSlideshow ? { isPlaying: slideshow, onToggle: slideshow ? stopSlideshow : startSlideshow } : undefined}
                                     />
                                 </div>

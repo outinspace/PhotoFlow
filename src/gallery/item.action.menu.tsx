@@ -27,11 +27,13 @@ interface Props {
     readonly: boolean;
     // Off where share, favorite and delete have buttons of their own on screen.
     showCommonActions?: boolean;
+    // Set where only favorite has a button of its own on screen.
+    hideFavorite?: boolean;
     // Given where there is a slideshow to start or stop.
     slideshow?: { isPlaying: boolean; onToggle: () => void };
 }
 
-export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions, slideshow }: Props) => {
+export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions, hideFavorite, slideshow }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
     const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
@@ -140,7 +142,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         },
         {
             title: itemsAreFavorites ? 'Remove Favorite' : 'Favorite',
-            visible: showCommonActions && !itemsAreDeleted && !readonly,
+            visible: showCommonActions && !hideFavorite && !itemsAreDeleted && !readonly,
             icon: itemsAreFavorites ? HeartSolid : Heart,
             className: '',
             onClick: () => {
