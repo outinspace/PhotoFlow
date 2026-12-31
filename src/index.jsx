@@ -1,6 +1,5 @@
 import { createRoot } from 'react-dom/client';
 import * as Sentry from "@sentry/react";
-import "@fontsource-variable/inter";
 import App from './app';
 import { reloadOnStaleChunk } from './common/stale.chunk';
 
