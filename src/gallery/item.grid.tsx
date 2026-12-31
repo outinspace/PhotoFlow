@@ -12,7 +12,7 @@ import { formatBytes } from '../common/format.helpers';
 import { useKeyBindings } from '../hooks/use.key.bindings';
 import { DeleteItemsModal } from './delete.items.modal';
 import { GridGesture, GridLayout, useGridLayout } from './use.grid.layout';
-import { anchorScrollTop, computeAnchor, useGridAnchor } from './use.grid.anchor';
+import { anchorScrollTop, computeAnchor, useGridAnchor, flushGridAnchor } from './use.grid.anchor';
 import { useGridPinch } from './use.grid.pinch';
 import { useItemSelection } from './use.item.selection';
 import { itemIdAfterRemoval, readPreviewItemId, usePreviewItem } from './use.preview.item';
@@ -165,7 +165,9 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
             // Set timer for single click to handle preview
             clickTimerRef.current = window.setTimeout(() => {
                 clickTimerRef.current = null;
-                setPreviewItemId(item.itemId, false);
+                // Before the photo adds its history entry, which is the one closing it leaves.
+                flushGridAnchor();
+                setPreviewItemId(item.itemId);
             }, 250); // 250ms delay to detect double click
         }
     }, [toggleItemSelection, setPreviewItemId]);
@@ -363,21 +365,21 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
                         const newIndex = previewItemIndex === 0 ? items.length - 1 : previewItemIndex - 1;
                         const newItem = items[newIndex];
                         if (newItem) {
-                            setPreviewItemId(newItem.itemId, true);
+                            setPreviewItemId(newItem.itemId);
                         }
                     }}
                     onMoveNext={() => {
                         const newIndex = previewItemIndex === items.length - 1 ? 0 : previewItemIndex + 1;
                         const newItem = items[newIndex];
                         if (newItem) {
-                            setPreviewItemId(newItem.itemId, true);
+                            setPreviewItemId(newItem.itemId);
                         }
                     }}
                     onClose={() => {
-                        setPreviewItemId(null, true);
+                        setPreviewItemId(null);
                     }}
                     onItemRemoved={() => {
-                        setPreviewItemId(itemIdAfterRemoval(items, previewItemIndex), true);
+                        setPreviewItemId(itemIdAfterRemoval(items, previewItemIndex));
                     }}
                 />
             )}

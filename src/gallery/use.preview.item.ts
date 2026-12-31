@@ -14,29 +14,41 @@ export const readPreviewItemId = () => {
 export const itemIdAfterRemoval = (items: Pick<Item, 'itemId'>[], index: number): number | null =>
     (items[index + 1] ?? items[index - 1])?.itemId ?? null;
 
+// Set on the history entry that opening a photo adds, so closing it knows whether there is
+// an entry of its own to go back over. Kept in the entry rather than in memory so that it
+// survives a refresh, and coming back from the map with a photo still open.
+const OPENED_HERE = 'photoOpenedHere';
+
 // Keeps the open photo in the URL so it can be shared and survives a refresh. Opening a photo
-// pushes a history entry, so the back button closes it again; moving between photos and
-// closing replace it, keeping the whole visit to one entry.
+// pushes a history entry and closing it goes back over that entry, so however a photo is
+// closed, the next Back leaves the page. Moving between photos replaces the entry, keeping the
+// whole visit to one.
 export const usePreviewItem = (enableUrlPersistence: boolean) => {
     const [previewItemId, setLocalPreviewItemId] = useState<number | null>(() =>
         enableUrlPersistence ? readPreviewItemId() : null
     );
 
-    const setPreviewItemId = useCallback((itemId: number | null, replace: boolean = false) => {
+    const setPreviewItemId = useCallback((itemId: number | null) => {
         setLocalPreviewItemId(itemId);
 
-        if (enableUrlPersistence) {
-            const url = new URL(window.location.href);
-            if (itemId === null) {
-                url.searchParams.delete(PREVIEW_PARAM);
-            } else {
-                url.searchParams.set(PREVIEW_PARAM, itemId.toString());
-            }
+        if (!enableUrlPersistence) return;
 
-            if (replace) {
-                window.history.replaceState({}, '', url.toString());
+        const url = new URL(window.location.href);
+        if (itemId !== null) {
+            url.searchParams.set(PREVIEW_PARAM, itemId.toString());
+
+            if (readPreviewItemId() === null) {
+                window.history.pushState({ [OPENED_HERE]: true }, '', url.toString());
             } else {
-                window.history.pushState({}, '', url.toString());
+                window.history.replaceState(window.history.state, '', url.toString());
+            }
+        } else if (readPreviewItemId() !== null) {
+            if (window.history.state?.[OPENED_HERE]) {
+                window.history.back();
+            } else {
+                // Opened straight from a link, so what is behind it is not this page.
+                url.searchParams.delete(PREVIEW_PARAM);
+                window.history.replaceState(window.history.state, '', url.toString());
             }
         }
     }, [enableUrlPersistence]);
