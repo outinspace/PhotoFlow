@@ -15,6 +15,7 @@ import { useSetFavorite } from '../api/useSetFavorite';
 import { usePhotoAnimations, useSlideshowInterval } from '../hooks/use.settings';
 import { IS_STANDALONE } from '../common/browser.utils';
 import { useIsIdle } from '../hooks/use.is.idle';
+import { useIsTouchscreen } from '../hooks/use.is.touchscreen';
 import { useWakeLock } from '../hooks/use.wake.lock';
 
 interface Props {
@@ -60,6 +61,8 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const setFavorite = useSetFavorite();
     const [photoAnimationsEnabled] = usePhotoAnimations();
     const [slideshowSeconds] = useSlideshowInterval();
+    // A thumb reaches the bottom of a phone best. With a mouse, the same actions are in the menu.
+    const isTouchscreen = useIsTouchscreen();
 
     useWakeLock(slideshow);
 
@@ -75,8 +78,8 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const captionClasses = fadeClasses(isDismissed);
 
     const hasSlideshow = items.length > 1;
-    // A recipient of a single shared photo has nothing to choose from in it.
-    const hasMenu = !readonly || hasSlideshow;
+    // On a touchscreen, a recipient of a single shared photo has nothing to choose from in it.
+    const hasMenu = !readonly || hasSlideshow || !isTouchscreen;
 
     const hasPrevious = !!onMovePrevious && itemIndex > 0;
     const hasNext = !!onMoveNext && itemIndex < items.length - 1;
@@ -173,6 +176,12 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
 
     const isDeleted = item.deletedTimeUtc !== null;
 
+    const infoButton = (
+        <button onClick={() => setShowInfoSheet(true)} className={buttonClasses} title='Info' aria-label='Info'>
+            <InfoCircle height={30} width={30} className='text-shadow' />
+        </button>
+    );
+
     return (
         // The black fades as the photo is dragged away, showing the page behind it. Touches
         // are all handled here, so iOS never scrolls or zooms the page underneath.
@@ -209,7 +218,45 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                         ))}
                 </div>
             </div>
-            {/* The bars let touches through to the photo, and only their buttons take them. */}
+            {/* The bars let touches through to the photo, and only their buttons take them. The
+                top one comes last so that its open menu covers the bottom one. */}
+            {isTouchscreen && (
+                <div className={`${barClasses} bottom-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
+                    <div className={`flex justify-between px-5 py-3 ${bottomBarPadding} ${controlsClasses}`}>
+                        {CAN_SHARE_FILES ? (
+                            <button onClick={() => shareFiles([item])} className={buttonClasses} title='Share' aria-label='Share'>
+                                <ShareIos height={30} width={30} className='text-shadow' />
+                            </button>
+                        ) : (
+                            <button onClick={() => downloadFiles([item])} className={buttonClasses} title='Download' aria-label='Download'>
+                                <Download height={30} width={30} className='text-shadow' />
+                            </button>
+                        )}
+                        {!readonly && !isDeleted && (
+                            <button
+                                onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: !item.isFavorite })}
+                                className={buttonClasses}
+                                title={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+                                aria-label={item.isFavorite ? 'Remove favorite' : 'Favorite'}
+                            >
+                                {/* Each heart is a layer of its own, since Safari would otherwise
+                                    repaint only part of the other's shadow. */}
+                                <span key={item.isFavorite ? 'solid' : 'outline'} className='block will-change-transform'>
+                                    {item.isFavorite
+                                        ? <HeartSolid height={30} width={30} className='text-shadow' />
+                                        : <Heart height={30} width={30} className='text-shadow' />}
+                                </span>
+                            </button>
+                        )}
+                        {infoButton}
+                        {!readonly && !isDeleted && (
+                            <button onClick={() => setShowDeleteModal(true)} className={buttonClasses} title='Delete' aria-label='Delete'>
+                                <Trash height={30} width={30} className='text-shadow' />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
             <div className={`${barClasses} top-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
                 <div className='flex items-start gap-3 p-3'>
                     {onClose && (
@@ -228,14 +275,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                         </div>
                     </div>
                     <div className={`flex flex-none gap-3 ${controlsClasses}`}>
-                        <button
-                            onClick={() => setShowInfoSheet(true)}
-                            className={buttonClasses}
-                            title='Info'
-                            aria-label='Info'
-                        >
-                            <InfoCircle height={30} width={30} className='text-shadow' />
-                        </button>
+                        {!isTouchscreen && infoButton}
                         {hasMenu && (
                             <div className='relative flex flex-none'>
                                 <button
@@ -256,48 +296,16 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                                             setShowActionMenu(false);
                                             onItemRemoved?.();
                                         }}
+                                        onActionCompleted={() => setShowActionMenu(false)}
                                         position='bottom'
                                         readonly={!!readonly}
+                                        showCommonActions={!isTouchscreen}
                                         slideshow={hasSlideshow ? { isPlaying: slideshow, onToggle: slideshow ? stopSlideshow : startSlideshow } : undefined}
                                     />
                                 </div>
                             </div>
                         )}
                     </div>
-                </div>
-            </div>
-            <div className={`${barClasses} bottom-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
-                <div className={`flex justify-between px-5 py-3 ${bottomBarPadding} ${controlsClasses}`}>
-                    {CAN_SHARE_FILES ? (
-                        <button onClick={() => shareFiles([item])} className={buttonClasses} title='Share' aria-label='Share'>
-                            <ShareIos height={30} width={30} className='text-shadow' />
-                        </button>
-                    ) : (
-                        <button onClick={() => downloadFiles([item])} className={buttonClasses} title='Download' aria-label='Download'>
-                            <Download height={30} width={30} className='text-shadow' />
-                        </button>
-                    )}
-                    {!readonly && !isDeleted && (
-                        <>
-                            <button
-                                onClick={() => setFavorite.mutate({ itemIds: [item.itemId], value: !item.isFavorite })}
-                                className={buttonClasses}
-                                title={item.isFavorite ? 'Remove favorite' : 'Favorite'}
-                                aria-label={item.isFavorite ? 'Remove favorite' : 'Favorite'}
-                            >
-                                {/* Each heart is a layer of its own, since Safari would otherwise
-                                    repaint only part of the other's shadow. */}
-                                <span key={item.isFavorite ? 'solid' : 'outline'} className='block will-change-transform'>
-                                    {item.isFavorite
-                                        ? <HeartSolid height={30} width={30} className='text-shadow' />
-                                        : <Heart height={30} width={30} className='text-shadow' />}
-                                </span>
-                            </button>
-                            <button onClick={() => setShowDeleteModal(true)} className={buttonClasses} title='Delete' aria-label='Delete'>
-                                <Trash height={30} width={30} className='text-shadow' />
-                            </button>
-                        </>
-                    )}
                 </div>
             </div>
             <DeleteItemsModal

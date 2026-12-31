@@ -3,6 +3,7 @@ import { Item } from '../types';
 import { useAutoplayLivePhotos, useAutoplayVideos } from '../hooks/use.settings';
 import { IS_STANDALONE } from '../common/browser.utils';
 import { useMediaUrl } from '../api/useMediaUrl';
+import { useIsTouchscreen } from '../hooks/use.is.touchscreen';
 
 const zIndex = {
     controls: 10,
@@ -39,6 +40,7 @@ const ItemMedia = ({ item, isPrimary, isHeld }: Props) => {
     const [isFadingOut, setIsFadingOut] = useState(false);
     const [autoplayLivePhotos] = useAutoplayLivePhotos();
     const [autoplayVideos] = useAutoplayVideos();
+    const isTouchscreen = useIsTouchscreen();
 
     const imageFile = item.files.find(_ => _.contentType.startsWith('image'));
     const videoFile = item.files.find(_ => _.contentType.startsWith('video'));
@@ -142,6 +144,10 @@ const ItemMedia = ({ item, isPrimary, isHeld }: Props) => {
         }
     }, [showLivePhoto, showSmoothAnimation, isPrimary, isLivePhoto]);
 
+    const bottomClasses = !isTouchscreen
+        ? 'bottom-0'
+        : IS_STANDALONE ? 'bottom-[92px] md:bottom-16' : 'bottom-16';
+
     return (
         <div
             className={`absolute inset-0 ${isLivePhoto && showLivePhoto ? 'animate-[pulse_0.5s_ease-in-out_1]' : ''}`}
@@ -193,9 +199,10 @@ const ItemMedia = ({ item, isPrimary, isHeld }: Props) => {
             )}
             {videoFile && !isLivePhoto && (
                 // Clear of the viewer's own buttons, which would cover the player's. Sideways
-                // there is no height to spare at the top, so there it only makes room below.
+                // there is no height to spare at the top, so there it only makes room below. With
+                // a mouse there are no buttons below to clear.
                 <div
-                    className={`absolute left-0 right-0 top-0 portrait:top-14 ${IS_STANDALONE ? 'bottom-[92px] md:bottom-16' : 'bottom-16'}`}
+                    className={`absolute left-0 right-0 top-0 portrait:top-14 ${bottomClasses}`}
                     style={{ zIndex: zIndex.previewVideo }}
                 >
                     <video

@@ -104,7 +104,10 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
             visible: showCommonActions && !CAN_SHARE_FILES,
             icon: Download,
             className: '',
-            onClick: () => downloadFiles(items)
+            onClick: () => {
+                onDismiss();
+                downloadFiles(items);
+            }
         },
         {
             title: `Share ${items.length === 1 ? 'File' : 'Files'}`,
@@ -140,7 +143,10 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
             visible: showCommonActions && !itemsAreDeleted && !readonly,
             icon: itemsAreFavorites ? HeartSolid : Heart,
             className: '',
-            onClick: () => setFavorite(!itemsAreFavorites)
+            onClick: () => {
+                onDismiss();
+                setFavorite(!itemsAreFavorites);
+            }
         },
         {
             title: 'Create New Album',
