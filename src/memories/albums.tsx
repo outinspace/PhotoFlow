@@ -46,7 +46,7 @@ export const Albums = () => {
                         See All Albums
                     </Link>
                 </div>
-                <div className="overflow-x-auto" style={{ maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+                <div data-keep-scroll="albums" className="overflow-x-auto" style={{ maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
                     <div className="flex shrink-1 gap-4 pl-6" style={{ width: 'max-content' }}>
                         {sortedAlbums.map((album) => {
                             return (

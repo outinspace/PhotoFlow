@@ -23,7 +23,7 @@ export const Trips = () => {
         <>
             <div className="mb-6">
                 <h2 className="text-2xl font-bold mb-4 px-6">Trips</h2>
-                <div className="overflow-x-auto" style={{ maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+                <div data-keep-scroll="trips" className="overflow-x-auto" style={{ maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
                     <div className="flex shrink-1 gap-4 pl-6" style={{ width: 'max-content' }}>
                         {tripsToShow.map((trip) => {
                             return (

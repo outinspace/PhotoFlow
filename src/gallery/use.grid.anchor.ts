@@ -34,9 +34,18 @@ export const anchorScrollTop = (anchor: GridAnchor, tileSize: number, columns: n
 
 const ANCHOR_PARAM = 'anchorItemId';
 
+// Where in its row the anchor sat, for coming back to a page within the session. The URL only
+// says which item, which would leave the grid up to half a tile from where it was.
+const rowFractions = new Map<string, { itemId: number; rowFraction: number }>();
+
 // Writing the anchor to the URL is delayed until scrolling settles: Safari rate-limits
 // history updates, and where the user pauses is the only position worth remembering.
 const URL_WRITE_DELAY_MS = 300;
+
+let pendingWrite: (() => void) | null = null;
+
+/** Saves the position now, for when the page is about to be left mid-wait. */
+export const flushGridAnchor = () => pendingWrite?.();
 
 interface Options {
     items: Item[];
@@ -69,8 +78,10 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
         const itemIndex = items.findIndex(item => item.itemId === itemId);
         if (itemIndex === -1) return;
 
-        const row = Math.floor(itemIndex / layout.columns);
-        layout.scrollTo((row + 0.5) * layout.tileSize - layout.containerHeight / 2);
+        const remembered = rowFractions.get(window.location.pathname);
+        const rowFraction = remembered?.itemId === itemId ? remembered.rowFraction : 0.5;
+        const anchor = { itemIndex, rowFraction, offsetY: layout.containerHeight / 2 };
+        layout.scrollTo(anchorScrollTop(anchor, layout.tileSize, layout.columns));
     });
 
     // After a container resize (rotation, sidebar), put whatever was in the middle of the
@@ -94,13 +105,23 @@ export const useGridAnchor = ({ items, layout, fallbackItemId, enableUrlPersiste
 
         if (!enableUrlPersistence) return;
 
-        const timer = setTimeout(() => {
-            const url = new URL(window.location.href);
-            url.searchParams.set(ANCHOR_PARAM, items[anchor.itemIndex].itemId.toString());
-            window.history.replaceState({}, '', url.toString());
-        }, URL_WRITE_DELAY_MS);
+        const write = () => {
+            clearTimeout(timer);
+            pendingWrite = null;
 
-        return () => clearTimeout(timer);
+            const { itemId } = items[anchor.itemIndex];
+            const url = new URL(window.location.href);
+            rowFractions.set(url.pathname, { itemId, rowFraction: anchor.rowFraction });
+            url.searchParams.set(ANCHOR_PARAM, itemId.toString());
+            window.history.replaceState(window.history.state, '', url.toString());
+        };
+        const timer = setTimeout(write, URL_WRITE_DELAY_MS);
+        pendingWrite = write;
+
+        return () => {
+            clearTimeout(timer);
+            if (pendingWrite === write) pendingWrite = null;
+        };
     }, [
         items,
         enableUrlPersistence,

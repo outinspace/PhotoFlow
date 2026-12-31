@@ -29,9 +29,25 @@ const ModelDownload = ({ percent }: { percent: number }) => (
     </div>
 );
 
+// What was searched for lives in the URL, as the gallery's filters do, so leaving the tab
+// and coming back finds the same results.
+const QUERY_PARAM = 'q';
+const readQuery = () => new URLSearchParams(window.location.search).get(QUERY_PARAM) ?? '';
+
 const Search = () => {
-    const [query, setQuery] = useState('');
+    const [initialQuery] = useState(readQuery);
+    const [query, setQuery] = useState(initialQuery);
     const debouncedQuery = useDebouncedValue(query.trim(), 500);
+
+    useEffect(() => {
+        if (debouncedQuery === readQuery()) return;
+
+        // Rebuilt from nothing, because the rest of the address is a place in the old results.
+        const params = new URLSearchParams(debouncedQuery ? { [QUERY_PARAM]: debouncedQuery } : {});
+        const search = params.toString();
+        window.history.replaceState(
+            window.history.state, '', window.location.pathname + (search ? `?${search}` : ''));
+    }, [debouncedQuery]);
 
     const { data: libraryItems } = useItems();
     const { data: results, isFetching, error, isLoadingVectors, model } = useSearch(debouncedQuery);
@@ -66,7 +82,7 @@ const Search = () => {
                     <SearchIcon className='absolute left-3 top-1/2 -translate-y-1/2 size-5 text-gray-400' />
                     <input
                         type='text'
-                        autoFocus
+                        autoFocus={!initialQuery}
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                         placeholder='Describe what you are looking for…'
@@ -97,7 +113,7 @@ const Search = () => {
             </div>
             <div className='flex flex-auto overflow-hidden'>
                 {debouncedQuery && deferredItems.length > 0 && (
-                    <ItemGrid items={deferredItems} albumId={null} disableFilteringSorting />
+                    <ItemGrid items={deferredItems} albumId={null} disableFilteringSorting enableUrlPersistence />
                 )}
                 {!debouncedQuery && (
                     <div className='flex-auto overflow-y-auto px-5 pb-5 space-y-6'>

@@ -8,6 +8,7 @@ import { BottomSheet } from '../common/bottom.sheet';
 import ItemGrid, { floatingButtonClasses } from '../gallery/item.grid';
 import { Globe, Map as MapIcon } from 'iconoir-react';
 import { useMapGlobe } from '../hooks/use.settings';
+import { rememberedMapCamera, rememberMapCamera } from '../common/tab.places';
 import { BASEMAP_STYLE, DOT_COLOR, DOT_STROKE, LABEL_FONT } from './basemap';
 
 // 25,000 geotagged photos is well past what per-marker DOM elements can carry, so
@@ -55,6 +56,7 @@ const Map = () => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<MapLibreMap | null>(null);
     const [ready, setReady] = useState(false);
+    const hasFramed = useRef(false);
     // Flat until told otherwise: it is the projection a photo map is read on, and the
     // globe is for looking at where a library has been rather than for finding a photo.
     const [globe, setGlobe] = useMapGlobe();
@@ -82,11 +84,15 @@ const Map = () => {
             return;
         }
 
+        // A photo's location in the URL wins over where the map was last left.
+        const camera = params.longitude != null ? null : rememberedMapCamera();
+        hasFramed.current = camera !== null;
+
         const map = new maplibregl.Map({
             container: containerRef.current,
             style: BASEMAP_STYLE,
-            center: [params.longitude ?? 0, params.latitude ?? 20],
-            zoom: params.longitude != null ? 12 : 1.4,
+            center: camera?.center ?? [params.longitude ?? 0, params.latitude ?? 20],
+            zoom: camera?.zoom ?? (params.longitude != null ? 12 : 1.4),
             attributionControl: { compact: true },
             minZoom: MIN_ZOOM,
             // The camera stays overhead and north-up: a tilted or rotated photo map is
@@ -124,6 +130,10 @@ const Map = () => {
 
         return () => {
             observer.disconnect();
+            // Before it has framed the photos, the map is nowhere anyone chose to be.
+            if (hasFramed.current) {
+                rememberMapCamera({ center: map.getCenter().toArray(), zoom: map.getZoom() });
+            }
             map.remove();
             mapRef.current = null;
             setReady(false);
@@ -211,7 +221,6 @@ const Map = () => {
     }, [ready, geojson]);
 
     // --- frame the photos ----------------------------------------------------
-    const hasFramed = useRef(false);
 
     useEffect(() => {
         const map = mapRef.current;

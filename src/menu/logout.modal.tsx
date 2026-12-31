@@ -2,6 +2,7 @@ import { Modal } from '../common/modal';
 import { router } from '../routes';
 import { clearStorageConfig } from '../storage/config';
 import { clearCachedCatalog } from '../storage/catalog';
+import { forgetPlaces } from '../common/tab.places';
 import { queryClient } from '../app';
 
 interface Props {
@@ -16,6 +17,7 @@ export const LogoutModal = ({ isOpen, onCancel }: Props) => {
         clearStorageConfig();
         await clearCachedCatalog();
         queryClient.clear();
+        forgetPlaces();
 
         router.navigate({ to: '/connect' });
     };

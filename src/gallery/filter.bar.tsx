@@ -55,7 +55,7 @@ const writeFilters = (filters: FilterState) => {
 
     // Replaced rather than pushed: a filter is a change of view, not a place, and
     // pushing would put every dropdown touch between the gallery and the back button.
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
 };
 
 export const countActiveFilters = (filters: FilterState): number => {

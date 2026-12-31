@@ -292,7 +292,7 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
                 </div>
                 {/* touch-pan-y leaves one-finger panning to the browser while reserving
                     pinches for the grid's own zoom, so pinching here never zooms the page. */}
-                <div ref={scrollContainerRef} className='flex-auto w-full overflow-y-scroll overflow-x-hidden touch-pan-y'>
+                <div ref={scrollContainerRef} data-scrolls-to-top className='flex-auto w-full overflow-y-scroll overflow-x-hidden touch-pan-y'>
                     <div
                         style={{
                             height: `${layout.contentHeight}px`,
