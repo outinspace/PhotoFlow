@@ -8,10 +8,10 @@ import { useReprocessItems } from '../api/useReprocessItems';
 import { AddToAlbumModal } from './add.to.album.modal';
 import { CreateAlbumModal } from './create.album.modal';
 import { ActionMenu } from '../common/action.menu';
-import { downloadFiles, shareFiles } from '../common/share.helpers';
+import { CAN_SHARE_FILES, downloadFiles } from '../common/share.helpers';
 import { buildShareUrl, describeLinkExpiry, publishItemShare } from '../storage/sharing';
 import { DeleteItemsModal } from './delete.items.modal';
-import { IS_STANDALONE } from '../common/browser.utils';
+import { ShareFilesModal } from './share.files.modal';
 
 interface Props {
     items: Item[];
@@ -31,6 +31,7 @@ interface Props {
 
 export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showFavorite }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [showShareModal, setShowShareModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
     const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
 
@@ -96,7 +97,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         });
     }
 
-    const showMenu = !showDeleteModal && !showAddToAlbumModal && !showCreateAlbumModal;
+    const showMenu = !showDeleteModal && !showShareModal && !showAddToAlbumModal && !showCreateAlbumModal;
 
     const itemsAreDeleted = useMemo(() => items.every(item => item.deletedTimeUtc !== null), [items]);
 
@@ -104,27 +105,25 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
     // photo in it the same.
     const itemsAreFavorites = useMemo(() => items.every(item => item.isFavorite), [items]);
 
-    const showSharingOptions = !!navigator.share && !!navigator.canShare && IS_STANDALONE;
-
     const options = [
         {
             title: `Download ${items.length === 1 ? 'File' : 'Files'}`,
-            visible: !showSharingOptions,
+            visible: !CAN_SHARE_FILES,
             icon: Download,
             className: '',
             onClick: () => downloadFiles(items)
         },
         {
             title: `Share ${items.length === 1 ? 'File' : 'Files'}`,
-            visible: showSharingOptions,
+            visible: CAN_SHARE_FILES,
             icon: ShareIos,
             className: '',
-            onClick: () => shareFiles(items)
+            onClick: () => setShowShareModal(true)
         },
         {
             title: `Share Public Link`,
             detail: describeLinkExpiry(),
-            visible: items.length === 1 && !readonly && showSharingOptions,
+            visible: items.length === 1 && !readonly && CAN_SHARE_FILES,
             icon: Link,
             className: '',
             onClick: () => sharePublicLink()
@@ -132,7 +131,7 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
         {
             title: `Open Public Link`,
             detail: describeLinkExpiry(),
-            visible: items.length === 1 && !readonly && !showSharingOptions,
+            visible: items.length === 1 && !readonly && !CAN_SHARE_FILES,
             icon: Link,
             className: '',
             onClick: () => openPublicLink()
@@ -199,6 +198,14 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
                 onDismiss={onDismiss}
                 position={position}
                 options={options}
+            />
+            <ShareFilesModal
+                items={items}
+                isOpen={showShareModal}
+                onDismiss={() => {
+                    setShowShareModal(false);
+                    onDismiss();
+                }}
             />
             <DeleteItemsModal
                 isOpen={showDeleteModal}

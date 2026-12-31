@@ -47,8 +47,11 @@ export const Modal = ({ isOpen, title, description, children, actions }: Props) 
         config: { tension: 500 }
     });
 
-    // TODO: Handle disabled color
     const getButtonColorClasses = (action: ModalAction) => {
+        if (action.disabled) {
+            return 'bg-slate-100 text-slate-300';
+        }
+
         switch (action.color) {
             case 'neutral':
                 return 'bg-slate-100 text-slate-500 hover:bg-slate-200 active:bg-slate-300';

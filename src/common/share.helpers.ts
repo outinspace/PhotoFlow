@@ -1,6 +1,8 @@
 import toast from "react-hot-toast";
 import { File, Item } from "../types";
+import pLimit from "p-limit";
 import { downloadUrl, mediaUrl } from "../storage/bucket";
+import { IS_STANDALONE } from "./browser.utils";
 
 // Downloads point straight at the object in storage; there is no server to proxy
 // them through. The URL is signed, since the bucket is private, and asks storage to
@@ -31,35 +33,44 @@ export const downloadFiles = async (items: Item[]) => {
     toast.success(`Downloaded ${items.length} file${items.length > 1 ? 's' : ''}`);
 };
 
-export const shareFiles = async (items: Item[]) => {
-    const files: globalThis.File[] = [];
+// Whether to offer the share sheet rather than a download.
+export const CAN_SHARE_FILES = !!navigator.share && !!navigator.canShare && IS_STANDALONE;
 
-    const promises = items.map(async item => {
-        const res = await fetch(await mediaUrl(item.primaryFile.originalSource));
-        if (!res.ok) {
-            toast.error(`Could not download ${item.primaryFile.originalFileName}.`);
-            return;
+// Originals can be large videos, so only a few come down at a time.
+const MAX_CONCURRENT_DOWNLOADS = 4;
+
+/**
+ * Downloads the originals, in order, as files that can be handed to the share sheet. Reports
+ * progress as a fraction, and rejects if any one of them fails.
+ */
+export const downloadForSharing = async (
+    items: Item[],
+    signal: AbortSignal,
+    onProgress: (fraction: number) => void
+): Promise<globalThis.File[]> => {
+    const limit = pLimit(MAX_CONCURRENT_DOWNLOADS);
+    const totalBytes = items.reduce((sum, item) => sum + item.primaryFile.sizeBytes, 0);
+    let receivedBytes = 0;
+
+    return await Promise.all(items.map(({ primaryFile }) => limit(async () => {
+        signal.throwIfAborted();
+
+        const response = await fetch(await mediaUrl(primaryFile.originalSource), { signal });
+        if (!response.ok || !response.body) {
+            throw new Error(`Could not download ${primaryFile.originalFileName}.`);
         }
 
-        const blob = await res.blob();
-        const file = new globalThis.File([blob], item.primaryFile.originalFileName, { type: blob.type });
+        const chunks: BlobPart[] = [];
+        const reader = response.body.getReader();
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            receivedBytes += value.byteLength;
+            onProgress(totalBytes > 0 ? Math.min(1, receivedBytes / totalBytes) : 0);
+        }
 
-        files.push(file);
-    });
-
-    const combinedPromise = Promise.all(promises);
-
-    await toast.promise(combinedPromise, {
-        loading: 'Downloading...',
-        error: 'Failed to download.',
-        success: 'Download Complete'
-    });
-
-    const shareData = { files };
-
-    if (navigator.canShare?.(shareData)) {
-        await navigator.share(shareData);
-    } else {
-        toast.error('Failed to share files.');
-    }
-}
+        const type = response.headers.get('content-type') ?? primaryFile.contentType;
+        return new globalThis.File(chunks, primaryFile.originalFileName, { type });
+    })));
+};
