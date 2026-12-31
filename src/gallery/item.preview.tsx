@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Item } from '../types';
-import { Download, InfoCircle, Heart, HeartSolid, Xmark, Play, Pause, ShareIos, Trash } from 'iconoir-react';
+import { Download, InfoCircle, Heart, HeartSolid, Xmark, ShareIos, Trash } from 'iconoir-react';
 import { useKeyBindings } from '../hooks/use.key.bindings';
 import ItemInfoSheet from './item.info.sheet';
 import { differenceInDays, format } from 'date-fns';
@@ -73,6 +73,10 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const controlsClasses = fadeClasses(isIdle || isDismissed);
     // When and where a photo was taken stays up through a slideshow.
     const captionClasses = fadeClasses(isDismissed);
+
+    const hasSlideshow = items.length > 1;
+    // A recipient of a single shared photo has nothing to choose from in it.
+    const hasMenu = !readonly || hasSlideshow;
 
     const hasPrevious = !!onMovePrevious && itemIndex > 0;
     const hasNext = !!onMoveNext && itemIndex < items.length - 1;
@@ -232,17 +236,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                         >
                             <InfoCircle height={30} width={30} className='text-shadow' />
                         </button>
-                        {items.length > 1 && (slideshow ? (
-                            <button onClick={stopSlideshow} className={buttonClasses} title='Stop slideshow' aria-label='Stop slideshow'>
-                                <Pause height={30} width={30} className='text-shadow' />
-                            </button>
-                        ) : (
-                            <button onClick={startSlideshow} className={buttonClasses} title='Start slideshow' aria-label='Start slideshow'>
-                                <Play height={30} width={30} className='text-shadow' />
-                            </button>
-                        ))}
-                        {/* A recipient of a shared photo has nothing to choose from in here. */}
-                        {!readonly && (
+                        {hasMenu && (
                             <div className='relative flex flex-none'>
                                 <button
                                     onClick={() => setShowActionMenu(!showActionMenu)}
@@ -263,7 +257,8 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                                             onItemRemoved?.();
                                         }}
                                         position='bottom'
-                                        readonly={false}
+                                        readonly={!!readonly}
+                                        slideshow={hasSlideshow ? { isPlaying: slideshow, onToggle: slideshow ? stopSlideshow : startSlideshow } : undefined}
                                     />
                                 </div>
                             </div>

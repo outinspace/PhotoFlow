@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Item } from '../types';
-import { Book, Download, Heart, HeartSolid, Link, Minus, Plus, Refresh, Reply, ShareIos, Trash } from 'iconoir-react';
+import { Book, Download, Heart, HeartSolid, Link, Minus, Pause, Play, Plus, Refresh, Reply, ShareIos, Trash } from 'iconoir-react';
 import { useRemoveItemsFromAlbum } from '../api/useRemoveItemsFromAlbum';
 import { useRestoreItems } from '../api/useRestoreItems';
 import { useSetFavorite } from '../api/useSetFavorite';
@@ -27,9 +27,11 @@ interface Props {
     readonly: boolean;
     // Off where share, favorite and delete have buttons of their own on screen.
     showCommonActions?: boolean;
+    // Given where there is a slideshow to start or stop.
+    slideshow?: { isPlaying: boolean; onToggle: () => void };
 }
 
-export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions }: Props) => {
+export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemoved, onActionCompleted, position, readonly, showCommonActions, slideshow }: Props) => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
     const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
@@ -87,6 +89,16 @@ export const ItemActionMenu = ({ items, albumId, isOpen, onDismiss, onItemsRemov
     const itemsAreFavorites = useMemo(() => items.every(item => item.isFavorite), [items]);
 
     const options = [
+        {
+            title: slideshow?.isPlaying ? 'Stop Slideshow' : 'Start Slideshow',
+            visible: !!slideshow,
+            icon: slideshow?.isPlaying ? Pause : Play,
+            className: '',
+            onClick: () => {
+                onDismiss();
+                slideshow?.onToggle();
+            }
+        },
         {
             title: `Download ${items.length === 1 ? 'File' : 'Files'}`,
             visible: showCommonActions && !CAN_SHARE_FILES,
