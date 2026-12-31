@@ -18,6 +18,7 @@ import { NavigationLayout } from "./navigation.layout";
 import MemoriesLayout from "./memories/memories.layout";
 import { OnThisDayLayout } from "./memories/on.this.day.layout";
 import { TripLayout } from "./memories/trip.layout";
+import { TripsLayout } from "./memories/trips.layout";
 import { YearLayout } from "./memories/year.layout";
 import { SimilarLayout } from "./similar/similar.layout";
 import { getDefaultToMemories } from "./hooks/use.settings";
@@ -112,6 +113,16 @@ export const yearRoute = createRoute({
     component: () => (
         <NavigationLayout>
             <YearLayout />
+        </NavigationLayout>
+    )
+});
+
+export const tripsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/trips',
+    component: () => (
+        <NavigationLayout>
+            <TripsLayout />
         </NavigationLayout>
     )
 });
@@ -241,6 +252,7 @@ const routeTree = rootRoute.addChildren([
     albumsRoute,
     albumRoute,
     yearRoute,
+    tripsRoute,
     tripRoute,
     onThisDayRoute,
     similarRoute,
