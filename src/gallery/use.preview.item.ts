@@ -19,6 +19,17 @@ export const itemIdAfterRemoval = (items: Pick<Item, 'itemId'>[], index: number)
 // survives a refresh, and coming back from the map with a photo still open.
 const OPENED_HERE = 'photoOpenedHere';
 
+/**
+ * Goes to a page of photos with one of them already open. The page gets an entry of its own
+ * underneath, so closing the photo leaves its grid and Back from there returns here.
+ */
+export const openPhotoOnPage = (path: string, itemId: number) => {
+    // Straight to the browser, which the router follows. Two pushes through the router in a
+    // row are merged into one entry.
+    window.history.pushState({}, '', path);
+    window.history.pushState({ [OPENED_HERE]: true }, '', `${path}?${PREVIEW_PARAM}=${itemId}`);
+};
+
 // Keeps the open photo in the URL so it can be shared and survives a refresh. Opening a photo
 // pushes a history entry and closing it goes back over that entry, so however a photo is
 // closed, the next Back leaves the page. Moving between photos replaces the entry, keeping the
