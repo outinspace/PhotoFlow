@@ -38,6 +38,11 @@ const barClasses = 'absolute left-0 right-0 z-10 text-white pointer-events-none'
 const bottomBarPadding = IS_STANDALONE ? 'pb-10 md:pb-3' : '';
 const buttonClasses = 'flex-none pointer-events-auto cursor-pointer';
 
+// Faded rather than made invisible: Safari repaints only the icons themselves when their
+// visibility changes, leaving the edges of their shadows behind on the photo.
+const fadeClasses = (isHidden: boolean) =>
+    `will-change-[opacity] transition-opacity duration-300 ${isHidden ? 'opacity-0 [&_button]:pointer-events-none' : ''}`;
+
 const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
     const [showActionMenu, setShowActionMenu] = useState(false);
@@ -64,10 +69,10 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const isDialogOpen = showInfoSheet || showActionMenu || showDeleteModal;
     const isIdle = useIsIdle(slideshow && !isDialogOpen, SLIDESHOW_CONTROLS_HIDE_MS);
     // A tap on a video goes to its player, so there would be no way to bring them back.
-    const controlsHidden = isIdle || (controlsDismissed && !slideshow && item?.type !== 'video');
-    // Faded rather than made invisible: Safari repaints only the icons themselves when their
-    // visibility changes, leaving the edges of their shadows behind on the photo.
-    const controlsClasses = `will-change-[opacity] transition-opacity duration-300 ${controlsHidden ? 'opacity-0 [&_button]:pointer-events-none' : ''}`;
+    const isDismissed = controlsDismissed && !slideshow && item?.type !== 'video';
+    const controlsClasses = fadeClasses(isIdle || isDismissed);
+    // When and where a photo was taken stays up through a slideshow.
+    const captionClasses = fadeClasses(isDismissed);
 
     const hasPrevious = !!onMovePrevious && itemIndex > 0;
     const hasNext = !!onMoveNext && itemIndex < items.length - 1;
@@ -202,13 +207,15 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
             </div>
             {/* The bars let touches through to the photo, and only their buttons take them. */}
             <div className={`${barClasses} top-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
-                <div className={`flex items-start gap-3 p-3 ${controlsClasses}`}>
+                <div className='flex items-start gap-3 p-3'>
                     {onClose && (
-                        <button onClick={() => onClose()} className={buttonClasses} title='Close' aria-label='Close'>
-                            <Xmark height={30} width={30} className='text-shadow' />
-                        </button>
+                        <div className={`flex flex-none ${controlsClasses}`}>
+                            <button onClick={() => onClose()} className={buttonClasses} title='Close' aria-label='Close'>
+                                <Xmark height={30} width={30} className='text-shadow' />
+                            </button>
+                        </div>
                     )}
-                    <div className='flex-auto min-w-0 select-none text-shadow'>
+                    <div className={`flex-auto min-w-0 select-none text-shadow ${captionClasses}`}>
                         <div className='text-base pt-0.5 truncate'>
                             {heading}
                         </div>
@@ -216,50 +223,52 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                             {subheading}
                         </div>
                     </div>
-                    <button
-                        onClick={() => setShowInfoSheet(true)}
-                        className={buttonClasses}
-                        title='Info'
-                        aria-label='Info'
-                    >
-                        <InfoCircle height={30} width={30} className='text-shadow' />
-                    </button>
-                    {items.length > 1 && (slideshow ? (
-                        <button onClick={stopSlideshow} className={buttonClasses} title='Stop slideshow' aria-label='Stop slideshow'>
-                            <Pause height={30} width={30} className='text-shadow' />
+                    <div className={`flex flex-none gap-3 ${controlsClasses}`}>
+                        <button
+                            onClick={() => setShowInfoSheet(true)}
+                            className={buttonClasses}
+                            title='Info'
+                            aria-label='Info'
+                        >
+                            <InfoCircle height={30} width={30} className='text-shadow' />
                         </button>
-                    ) : (
-                        <button onClick={startSlideshow} className={buttonClasses} title='Start slideshow' aria-label='Start slideshow'>
-                            <Play height={30} width={30} className='text-shadow' />
-                        </button>
-                    ))}
-                    {/* A recipient of a shared photo has nothing to choose from in here. */}
-                    {!readonly && (
-                        <div className='relative flex flex-none'>
-                            <button
-                                onClick={() => setShowActionMenu(!showActionMenu)}
-                                className={buttonClasses}
-                                title='More'
-                                aria-label='More'
-                            >
-                                <Ellipsis height={30} width={30} className='text-shadow' />
+                        {items.length > 1 && (slideshow ? (
+                            <button onClick={stopSlideshow} className={buttonClasses} title='Stop slideshow' aria-label='Stop slideshow'>
+                                <Pause height={30} width={30} className='text-shadow' />
                             </button>
-                            <div className='pointer-events-auto'>
-                                <ItemActionMenu
-                                    items={[item]}
-                                    albumId={albumId}
-                                    isOpen={showActionMenu}
-                                    onDismiss={() => setShowActionMenu(false)}
-                                    onItemsRemoved={() => {
-                                        setShowActionMenu(false);
-                                        onItemRemoved?.();
-                                    }}
-                                    position='bottom'
-                                    readonly={false}
-                                />
+                        ) : (
+                            <button onClick={startSlideshow} className={buttonClasses} title='Start slideshow' aria-label='Start slideshow'>
+                                <Play height={30} width={30} className='text-shadow' />
+                            </button>
+                        ))}
+                        {/* A recipient of a shared photo has nothing to choose from in here. */}
+                        {!readonly && (
+                            <div className='relative flex flex-none'>
+                                <button
+                                    onClick={() => setShowActionMenu(!showActionMenu)}
+                                    className={buttonClasses}
+                                    title='More'
+                                    aria-label='More'
+                                >
+                                    <Ellipsis height={30} width={30} className='text-shadow' />
+                                </button>
+                                <div className='pointer-events-auto'>
+                                    <ItemActionMenu
+                                        items={[item]}
+                                        albumId={albumId}
+                                        isOpen={showActionMenu}
+                                        onDismiss={() => setShowActionMenu(false)}
+                                        onItemsRemoved={() => {
+                                            setShowActionMenu(false);
+                                            onItemRemoved?.();
+                                        }}
+                                        position='bottom'
+                                        readonly={false}
+                                    />
+                                </div>
                             </div>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             </div>
             <div className={`${barClasses} bottom-0`} style={{ opacity: 'var(--backdrop, 1)' }}>
