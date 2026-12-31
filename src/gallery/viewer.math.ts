@@ -115,6 +115,50 @@ export const closesAfterDrag = (distance: number, speed: number, height: number)
     return Math.abs(distance) > height / 4;
 };
 
+/**
+ * Whether pinching a photo smaller than the screen was far or fast enough to close it.
+ * `speed` is how fast its scale was changing, per millisecond.
+ */
+export const closesAfterPinch = (scale: number, speed: number) =>
+    speed < 0.0004 && (scale < 0.75 || (scale < 0.95 && speed < -0.0008));
+
+export interface Box extends Size {
+    left: number;
+    top: number;
+}
+
+/**
+ * The zoom that lays a photo over its tile in the grid. `photo` is where it is drawn unzoomed
+ * and both are measured from the top left of the screen. A tile shows the middle square of its
+ * photo, so the photo's shorter side is what has to match it.
+ */
+export const zoomOntoTile = (photo: Box, tile: Box, screen: Size): Zoom => {
+    const scale = tile.width / Math.min(photo.width, photo.height);
+    const offset = {
+        x: photo.left + photo.width / 2 - screen.width / 2,
+        y: photo.top + photo.height / 2 - screen.height / 2
+    };
+    return {
+        scale,
+        x: tile.left + tile.width / 2 - screen.width / 2 - offset.x * scale,
+        y: tile.top + tile.height / 2 - screen.height / 2 - offset.y * scale
+    };
+};
+
+/** The clip that crops a photo towards its middle square: 0 is all of it, 1 is just the square. */
+export const cropInset = (photo: Box, screen: Size, crop: number) => {
+    const side = Math.min(photo.width, photo.height);
+    const x = crop * (photo.width - side) / 2;
+    const y = crop * (photo.height - side) / 2;
+    const edges = [
+        photo.top + y,
+        screen.width - photo.left - photo.width + x,
+        screen.height - photo.top - photo.height + y,
+        photo.left + x
+    ];
+    return `inset(${edges.map(edge => `${edge}px`).join(' ')})`;
+};
+
 // Only the end of a drag says how fast it was let go.
 const SPEED_WINDOW_MS = 80;
 

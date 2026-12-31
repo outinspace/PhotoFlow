@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-    closesAfterDrag, doubleTapScale, fitWithin, pageAfterDrag, panLimits, releaseSpeed, rubberBand,
-    settleZoom, softClamp, zoomAround
+    closesAfterDrag, closesAfterPinch, cropInset, doubleTapScale, fitWithin, pageAfterDrag, panLimits,
+    releaseSpeed, rubberBand, settleZoom, softClamp, zoomAround, zoomOntoTile
 } from '../viewer.math';
 
 const screen = { width: 400, height: 800 };
@@ -93,5 +93,40 @@ describe('release speed', () => {
     it('is nothing when the finger stopped before lifting', () => {
         const samples = [{ x: 0, y: 0, time: 0 }, { x: 100, y: 0, time: 50 }];
         expect(releaseSpeed(samples, 400)).toEqual({ x: 0, y: 0 });
+    });
+});
+
+describe('pinching a photo away', () => {
+    it('closes when it is small, or shrinking fast', () => {
+        expect(closesAfterPinch(0.7, 0)).toBe(true);
+        expect(closesAfterPinch(0.9, -0.002)).toBe(true);
+    });
+
+    it('stays when barely pinched, or being opened out again', () => {
+        expect(closesAfterPinch(0.9, 0)).toBe(false);
+        expect(closesAfterPinch(0.98, -0.002)).toBe(false);
+        expect(closesAfterPinch(0.6, 0.002)).toBe(false);
+    });
+});
+
+describe('returning a photo to its tile', () => {
+    // Drawn a little below the middle, as it is when the viewer leaves room above it.
+    const photo = { left: 0, top: 140, width: 400, height: 600 };
+    const tile = { left: 266, top: 90, width: 133, height: 133 };
+
+    it('lands the middle square of the photo exactly on the tile', () => {
+        const { scale, x, y } = zoomOntoTile(photo, tile, screen);
+        const place = (value: number, middle: number, move: number) => middle + (value - middle) * scale + move;
+
+        expect(place(0, 200, x)).toBeCloseTo(tile.left);
+        expect(place(400, 200, x)).toBeCloseTo(tile.left + tile.width);
+        // The square is 400 high, 100 in from the photo's top and bottom.
+        expect(place(240, 400, y)).toBeCloseTo(tile.top);
+        expect(place(640, 400, y)).toBeCloseTo(tile.top + tile.height);
+    });
+
+    it('crops from the whole photo to its middle square', () => {
+        expect(cropInset(photo, screen, 0)).toBe('inset(140px 0px 60px 0px)');
+        expect(cropInset(photo, screen, 1)).toBe('inset(240px 0px 160px 0px)');
     });
 });

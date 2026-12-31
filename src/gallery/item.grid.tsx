@@ -1,4 +1,5 @@
 import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { ItemTile } from './item.tile';
 import { Item } from '../types';
 import ItemPreview from './item.preview';
@@ -20,6 +21,10 @@ import { useItemSelection } from './use.item.selection';
 import { itemIdAfterRemoval, readPreviewItemId, usePreviewItem } from './use.preview.item';
 import { prefetchOrder, setTilesToPrefetch } from '../common/tile.loader';
 import { usePrefetchThumbnails } from '../hooks/use.settings';
+
+// How long a photo has to be looked at before the grid behind it moves to its tile. Moving on
+// every swipe would slow the swipe down.
+const FOLLOW_PREVIEW_MS = 350;
 
 // The map page floats its own controls over the canvas and should look like these.
 export const floatingButtonClasses = 'backdrop-blur-2xl bg-white/60 border border-white/20 rounded-full p-3 shadow-lg hover:bg-white/50 active:bg-white/50 ml-2 cursor-pointer';
@@ -96,6 +101,34 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
         enableUrlPersistence,
         isPreviewing: previewItemIndex !== null
     });
+
+    // The grid follows along behind the photo being looked at, so that its tile is there, with
+    // its image loaded, by the time it closes.
+    const scrollToItem = (index: number) => {
+        const { tileSize, scrollTop, containerHeight } = layout;
+        const top = rowOf(index, layout.columns, layout.blanks) * tileSize;
+        if (top >= scrollTop && top + tileSize <= scrollTop + containerHeight) return;
+
+        const isPartlyVisible = top + tileSize > scrollTop && top < scrollTop + containerHeight;
+        if (!isPartlyVisible) {
+            layout.scrollTo(top + tileSize / 2 - containerHeight / 2);
+        } else {
+            layout.scrollTo(top < scrollTop ? top : top + tileSize - containerHeight);
+        }
+    };
+
+    const findTile = (itemId: number) => {
+        const index = items.findIndex(item => item.itemId === itemId);
+        if (index === -1 || layout.tileSize === 0) return null;
+        flushSync(() => scrollToItem(index));
+        return tilesRef.current!.querySelector<HTMLElement>(`[data-item="${itemId}"]`);
+    };
+
+    useEffect(() => {
+        if (previewItemIndex === null || layout.tileSize === 0) return;
+        const timer = setTimeout(() => scrollToItem(previewItemIndex), FOLLOW_PREVIEW_MS);
+        return () => clearTimeout(timer);
+    }, [previewItemIndex, layout.tileSize]);
 
     const { selectedItems, selectedItemsById, toggleItemSelection, selectRange, resetSelection } = useItemSelection(items);
 
@@ -353,6 +386,7 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
                     onClose={() => {
                         setPreviewItemId(null);
                     }}
+                    findTile={findTile}
                     onItemRemoved={() => {
                         setPreviewItemId(itemIdAfterRemoval(items, previewItemIndex));
                     }}

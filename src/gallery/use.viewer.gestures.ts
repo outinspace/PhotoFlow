@@ -1,8 +1,8 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import {
-    closesAfterDrag, doubleTapScale, fitWithin, maxScale, pageAfterDrag, panLimits, Point, releaseSpeed,
-    rubberBand, Sample, settleZoom, Size, softClamp, zoomAround
+    Box, closesAfterDrag, closesAfterPinch, cropInset, doubleTapScale, fitWithin, maxScale, pageAfterDrag,
+    panLimits, Point, releaseSpeed, rubberBand, Sample, settleZoom, Size, softClamp, zoomAround, zoomOntoTile
 } from './viewer.math';
 import { isClosingShareSheet } from '../common/share.toast';
 
@@ -19,9 +19,13 @@ const COAST_MS = 180;
 
 // A critically damped spring: quick, and it never swings past its target.
 const STIFFNESS = 260;
-const DAMPING = 2 * Math.sqrt(STIFFNESS);
 // If animation frames are starved, land on the end state rather than hanging mid-spring.
 const SPRING_TIMEOUT_MS = 900;
+// Quicker for a photo going back to its tile, since nothing else can be done until it lands.
+const RETURN_STIFFNESS = 420;
+
+// A photo pinched smaller than the screen is on its way out, and never quite vanishes.
+const MIN_PINCH_SCALE = 0.15;
 
 // How long after the last wheel event a trackpad gesture counts as over.
 const WHEEL_END_MS = 140;
@@ -39,9 +43,11 @@ interface View {
     y: number;
     // The black behind the photo, and the controls: 1 is fully there.
     backdrop: number;
+    // How far the photo is cropped towards the square its tile shows.
+    crop: number;
 }
 
-const AT_REST: View = { row: 0, scale: 1, x: 0, y: 0, backdrop: 1 };
+const AT_REST: View = { row: 0, scale: 1, x: 0, y: 0, backdrop: 1, crop: 0 };
 
 type Mode = 'undecided' | 'row' | 'pan' | 'dismiss' | 'pinch' | 'hold' | 'ignored';
 
@@ -54,6 +60,8 @@ interface Options {
     hasNext: boolean;
     onNavigate: (direction: -1 | 1) => void;
     onClose?: () => void;
+    // The photo's tile in the page behind, scrolled into view, for it to go back to.
+    findTile?: () => HTMLElement | null;
     onTap: () => void;
     // Given only when there is something to play while a finger is held down.
     onHold?: (held: boolean) => void;
@@ -75,12 +83,17 @@ export const useViewerGestures = (options: Options) => {
     // The turn being made, from asking for the next photo until React has drawn it.
     const turning = useRef<{ direction: -1 | 1; speed: number } | null>(null);
 
+    // The tile left empty while its photo is out of it.
+    const vacated = useRef<HTMLElement | null>(null);
+    const cropBox = useRef<Box | null>(null);
+    const closing = useRef(false);
+
     const photoElement = () =>
         latest.current.rowRef.current?.querySelector<HTMLElement>(`[data-photo="${latest.current.itemId}"]`) ?? null;
 
     const draw = useCallback(() => {
-        const { row, scale, x, y, backdrop } = view.current;
-        const { containerRef, rowRef } = latest.current;
+        const { row, scale, x, y, backdrop, crop } = view.current;
+        const { containerRef, stageRef, rowRef } = latest.current;
 
         if (rowRef.current) {
             rowRef.current.style.transform = row === 0 ? '' : `translate(${row}px, 0)`;
@@ -88,6 +101,10 @@ export const useViewerGestures = (options: Options) => {
         const photo = photoElement();
         if (photo) {
             photo.style.transform = scale === 1 && x === 0 && y === 0 ? '' : `translate(${x}px, ${y}px) scale(${scale})`;
+            const stage = stageRef.current;
+            photo.style.clipPath = crop > 0 && cropBox.current && stage
+                ? cropInset(cropBox.current, { width: stage.clientWidth, height: stage.clientHeight }, Math.min(1, crop))
+                : '';
         }
         containerRef.current?.style.setProperty('--backdrop', String(backdrop));
     }, []);
@@ -104,15 +121,16 @@ export const useViewerGestures = (options: Options) => {
     const interrupt = useCallback(() => stopAnimation.current?.() ?? false, []);
 
     // Speeds are pixels per millisecond, as the gestures measure them.
-    const animateTo = useCallback((target: Partial<View>, speeds: Partial<View> = {}, onDone?: () => void) => {
+    const animateTo = useCallback((target: Partial<View>, speeds: Partial<View> = {}, onDone?: () => void, stiffness = STIFFNESS) => {
         interrupt();
 
+        const damping = 2 * Math.sqrt(stiffness);
         const springs = (Object.keys(target) as (keyof View)[]).map(key => ({
             key,
             target: target[key]!,
             speed: (speeds[key] ?? 0) * 1000,
             // Scale and backdrop are fractions, so they are done at a much finer distance.
-            rest: key === 'scale' || key === 'backdrop' ? 0.001 : 0.3
+            rest: key === 'scale' || key === 'backdrop' || key === 'crop' ? 0.001 : 0.3
         }));
 
         let lastTime = performance.now();
@@ -143,7 +161,7 @@ export const useViewerGestures = (options: Options) => {
                 remaining -= dt;
                 for (const spring of springs) {
                     const offset = view.current[spring.key] - spring.target;
-                    spring.speed += (-STIFFNESS * offset - DAMPING * spring.speed) * dt;
+                    spring.speed += (-stiffness * offset - damping * spring.speed) * dt;
                     view.current[spring.key] += spring.speed * dt;
                 }
             }
@@ -163,10 +181,104 @@ export const useViewerGestures = (options: Options) => {
         frame = requestAnimationFrame(tick);
     }, [draw, interrupt, resetOtherPhotos]);
 
+    const screen = (): Size => ({
+        width: stageRef.current?.clientWidth ?? 0,
+        height: stageRef.current?.clientHeight ?? 0
+    });
+
+    // Where the photo is drawn when it is not zoomed or moved.
+    const photoBox = (): Box => {
+        const photo = photoElement();
+        const player = photo?.querySelector<HTMLVideoElement>('[data-player]');
+        // A video is fitted into a smaller area, clear of the buttons.
+        const area = player?.parentElement;
+        const space = area
+            ? { left: area.offsetLeft, top: area.offsetTop, width: area.offsetWidth, height: area.offsetHeight }
+            : { left: 0, top: 0, ...screen() };
+
+        // The preview is last, and the thumbnail under it stands in until it loads.
+        const images = [...photo?.querySelectorAll('img') ?? []].filter(image => image.naturalWidth > 0);
+        const image = images[images.length - 1];
+        const natural = player
+            ? { width: player.videoWidth, height: player.videoHeight }
+            : { width: image?.naturalWidth ?? 0, height: image?.naturalHeight ?? 0 };
+
+        const { width, height } = fitWithin(natural, space);
+        return {
+            left: space.left + (space.width - width) / 2,
+            top: space.top + (space.height - height) / 2,
+            width,
+            height
+        };
+    };
+
+    /** Finds the photo's tile and empties it, so that the photo is only ever in one place. */
+    const vacateTile = useCallback(() => {
+        const tile = latest.current.findTile?.() ?? null;
+        if (vacated.current && vacated.current !== tile) vacated.current.style.visibility = '';
+        if (tile) tile.style.visibility = 'hidden';
+        vacated.current = tile;
+        return tile;
+    }, []);
+
+    const refillTile = useCallback(() => {
+        if (vacated.current) vacated.current.style.visibility = '';
+        vacated.current = null;
+    }, []);
+
+    /** Closes the viewer, sending the photo back to its tile if it has one. */
+    const close = useCallback((animated: boolean, speed: Point = { x: 0, y: 0 }) => {
+        const { onClose } = latest.current;
+        const stage = stageRef.current;
+        if (closing.current || !onClose) return;
+
+        const finish = () => {
+            // Together, or the photo would be missing or doubled for a frame.
+            flushSync(onClose);
+            refillTile();
+        };
+        // Leaving full screen moves everything, so there is nowhere to aim for.
+        if (!animated || !stage || document.fullscreenElement) {
+            closing.current = true;
+            finish();
+            return;
+        }
+
+        const tile = vacateTile();
+        closing.current = true;
+        const player = photoElement()?.querySelector<HTMLVideoElement>('[data-player]');
+        if (player) {
+            player.pause();
+            player.controls = false;
+        }
+
+        if (tile) {
+            const bounds = tile.getBoundingClientRect();
+            const origin = stage.getBoundingClientRect();
+            cropBox.current = photoBox();
+            const target = zoomOntoTile(cropBox.current, {
+                left: bounds.left - origin.left,
+                top: bounds.top - origin.top,
+                width: bounds.width,
+                height: bounds.height
+            }, screen());
+            animateTo({ row: 0, backdrop: 0, crop: 1, ...target }, speed, finish, RETURN_STIFFNESS);
+            return;
+        }
+
+        const { y } = view.current;
+        stage.style.opacity = 'var(--backdrop)';
+        animateTo({ y: y + Math.sign(y) * screen().height / 4, scale: 0.4, backdrop: 0 }, speed, finish);
+    }, [animateTo, refillTile, vacateTile]);
+
+    // Closed some other way, by the browser's Back button say, with the photo on its way out.
+    useEffect(() => refillTile, [refillTile]);
+
     const pageWidth = () => (stageRef.current?.clientWidth ?? 0) + PAGE_GAP;
 
     /** Shows the next or previous photo, sliding there if `slide` and there is one that way. */
     const turn = useCallback((direction: -1 | 1, slide: boolean, speed = 0) => {
+        if (closing.current) return;
         const { hasNext, hasPrevious, onNavigate } = latest.current;
         const neighbour = direction === 1 ? hasNext : hasPrevious;
 
@@ -188,6 +300,8 @@ export const useViewerGestures = (options: Options) => {
     // slides on from there. The turn is then already made, and another can begin mid-slide.
     useLayoutEffect(() => {
         interrupt();
+        closing.current = false;
+        refillTile();
         const turned = turning.current;
         turning.current = null;
 
@@ -211,32 +325,20 @@ export const useViewerGestures = (options: Options) => {
 
         const pointers = new Map<number, Point>();
         let mode: Mode = 'ignored';
-        let closing = false;
         // Where the finger and the view were when the current movement began.
         let from: Point = { x: 0, y: 0 };
         let base: View = { ...AT_REST };
         let samples: Sample[] = [];
-        let pinch = { distance: 1, centre: { x: 0, y: 0 } };
+        let pinch = { distance: 1, centre: { x: 0, y: 0 }, canClose: false };
+        // The scale through the pinch, for how fast it was changing at the end.
+        let scales: Sample[] = [];
         let holdTimer: number | undefined;
         let tapTimer: number | undefined;
         let lastTap: Sample | null = null;
         // A touch that caught something moving is there to stop it, not to tap.
         let caught = false;
 
-        const screen = (): Size => ({ width: stage.clientWidth, height: stage.clientHeight });
-
-        const fitted = (): Size => {
-            const photo = photoElement();
-            const video = photo?.querySelector<HTMLVideoElement>('[data-player]');
-            if (video?.videoWidth) return fitWithin({ width: video.videoWidth, height: video.videoHeight }, screen());
-
-            // The preview is last, and the square thumbnail under it stands in until it loads.
-            const images = [...photo?.querySelectorAll('img') ?? []].filter(image => image.naturalWidth > 0);
-            const image = images[images.length - 1];
-            return image
-                ? fitWithin({ width: image.naturalWidth, height: image.naturalHeight }, screen())
-                : screen();
-        };
+        const fitted = (): Size => photoBox();
 
         const fromCentre = (point: Point): Point => {
             const bounds = stage.getBoundingClientRect();
@@ -251,7 +353,7 @@ export const useViewerGestures = (options: Options) => {
         const settle = (speed: Point = { x: 0, y: 0 }) => {
             const { scale, x, y } = view.current;
             const coasted = { scale, x: x + speed.x * COAST_MS, y: y + speed.y * COAST_MS };
-            animateTo({ row: 0, backdrop: 1, ...settleZoom(coasted, fitted(), screen()) }, speed);
+            animateTo({ row: 0, backdrop: 1, ...settleZoom(coasted, fitted(), screen()) }, speed, refillTile);
         };
 
         const zoomTo = (scale: number, at: Point) =>
@@ -269,8 +371,17 @@ export const useViewerGestures = (options: Options) => {
             base = { ...view.current };
             pinch = {
                 distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
-                centre: fromCentre({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+                centre: fromCentre({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
+                // Zooming all the way out of a zoomed photo only goes back to the whole of it.
+                canClose: !isZoomed() && !!latest.current.onClose
             };
+            scales = [];
+        };
+
+        // Shows a photo smaller than the screen, over the page it will go back to.
+        const shrink = () => {
+            if (!vacated.current) vacateTile();
+            view.current.backdrop = Math.max(0, 1 - (1 - view.current.scale) * 1.8);
         };
 
         const isOnPlayerControls = (event: PointerEvent) => {
@@ -293,7 +404,7 @@ export const useViewerGestures = (options: Options) => {
         const handleDown = (event: PointerEvent) => {
             // On the map the viewer opens inside a sheet that is itself dragged to close.
             event.stopPropagation();
-            if (closing || event.button !== 0 || isClosingShareSheet()) return;
+            if (closing.current || event.button !== 0 || isClosingShareSheet()) return;
 
             const point = { x: event.clientX, y: event.clientY };
             pointers.set(event.pointerId, point);
@@ -316,7 +427,7 @@ export const useViewerGestures = (options: Options) => {
                         latest.current.onHold?.(true);
                     }, HOLD_MS);
                 }
-            } else if (pointers.size === 2 && (mode === 'undecided' || mode === 'pan')) {
+            } else if (pointers.size === 2 && (mode === 'undecided' || mode === 'pan' || mode === 'dismiss')) {
                 clearTimeout(holdTimer);
                 startPinch();
             }
@@ -335,8 +446,15 @@ export const useViewerGestures = (options: Options) => {
                 const limit = maxScale(fitted(), screen());
                 const eased = scale > limit
                     ? limit + rubberBand(scale - limit, limit)
-                    : scale < 1 ? 1 + rubberBand(scale - 1, 1) : scale;
+                    : scale >= 1 ? scale
+                        : pinch.canClose ? Math.max(MIN_PINCH_SCALE, scale) : 1 + rubberBand(scale - 1, 1);
                 Object.assign(view.current, zoomAround(base, eased, pinch.centre, centre));
+                scales.push({ x: eased, y: 0, time: performance.now() });
+                if (pinch.canClose && eased < 1) {
+                    shrink();
+                } else {
+                    view.current.backdrop = 1;
+                }
                 draw();
                 return;
             }
@@ -352,6 +470,7 @@ export const useViewerGestures = (options: Options) => {
                 mode = chooseMode(dx, dy);
                 // Measured from here, so the photo doesn't jump by the distance it took to tell.
                 startMove(point);
+                if (mode === 'dismiss') vacateTile();
                 stage.setPointerCapture(event.pointerId);
                 return;
             }
@@ -381,18 +500,6 @@ export const useViewerGestures = (options: Options) => {
             draw();
         };
 
-        const close = (speed: Point) => {
-            closing = true;
-            const { y } = view.current;
-            const { height } = screen();
-            stage.style.opacity = 'var(--backdrop)';
-            animateTo(
-                { y: y + Math.sign(y) * height / 4, scale: 0.4, backdrop: 0 },
-                speed,
-                () => latest.current.onClose?.()
-            );
-        };
-
         const handleTap = (point: Point, onPlayer: boolean) => {
             const now = performance.now();
             const isDouble = lastTap !== null && now - lastTap.time < DOUBLE_TAP_MS &&
@@ -414,7 +521,7 @@ export const useViewerGestures = (options: Options) => {
         const handleEnd = (event: PointerEvent) => {
             if (!pointers.delete(event.pointerId)) return;
             clearTimeout(holdTimer);
-            if (closing) return;
+            if (closing.current) return;
 
             const cancelled = event.type === 'pointercancel';
             const ended = mode;
@@ -422,7 +529,10 @@ export const useViewerGestures = (options: Options) => {
             if (ended === 'pinch') {
                 const [remaining] = pointers.values();
                 const { scale } = view.current;
-                if (remaining && scale > 1 && scale <= maxScale(fitted(), screen())) {
+                if (!cancelled && pinch.canClose && closesAfterPinch(scale, releaseSpeed(scales, performance.now()).x)) {
+                    mode = 'ignored';
+                    close(true);
+                } else if (remaining && scale > 1 && scale <= maxScale(fitted(), screen())) {
                     // The finger still down carries on moving the photo.
                     mode = 'pan';
                     startMove(remaining);
@@ -455,7 +565,7 @@ export const useViewerGestures = (options: Options) => {
                 settle(speed);
             } else if (ended === 'dismiss') {
                 if (!cancelled && closesAfterDrag(view.current.y, speed.y, screen().height)) {
-                    close(speed);
+                    close(true, speed);
                 } else {
                     settle();
                 }
@@ -470,13 +580,37 @@ export const useViewerGestures = (options: Options) => {
 
         // --- trackpads -------------------------------------------------------
         let wheelTimer: number | undefined;
+        // Whether this pinch began with the whole photo on screen, as for fingers.
+        let wheelCanClose: boolean | null = null;
+
+        const endZoom = () => {
+            wheelCanClose = null;
+            const { scale } = view.current;
+            if (scale >= 1) return;
+            if (closesAfterPinch(scale, 0)) {
+                close(true);
+            } else {
+                settle();
+            }
+        };
 
         const zoomBy = (factor: number, at: Point) => {
+            if (closing.current) return;
             interrupt();
+            wheelCanClose ??= !isZoomed() && !!latest.current.onClose;
             const limit = maxScale(fitted(), screen());
-            const scale = Math.min(limit, Math.max(1, view.current.scale * factor));
-            Object.assign(view.current, settleZoom(zoomAround(view.current, scale, at), fitted(), screen()));
+            const smallest = wheelCanClose ? MIN_PINCH_SCALE : 1;
+            const scale = Math.min(limit, Math.max(smallest, view.current.scale * factor));
+            const zoom = zoomAround(view.current, scale, at);
+            if (scale < 1) {
+                Object.assign(view.current, zoom);
+                shrink();
+            } else {
+                Object.assign(view.current, settleZoom(zoom, fitted(), screen()), { backdrop: 1 });
+            }
             draw();
+            clearTimeout(wheelTimer);
+            wheelTimer = window.setTimeout(endZoom, WHEEL_END_MS);
         };
 
         const handleWheel = (event: WheelEvent) => {
@@ -486,7 +620,7 @@ export const useViewerGestures = (options: Options) => {
                 zoomBy(Math.exp(-event.deltaY * 0.01), fromCentre({ x: event.clientX, y: event.clientY }));
                 return;
             }
-            if (!isZoomed()) return;
+            if (!isZoomed() || closing.current) return;
 
             event.preventDefault();
             interrupt();
@@ -518,6 +652,12 @@ export const useViewerGestures = (options: Options) => {
             const { width, height } = screen();
             if (width === measured.width && height === measured.height) return;
             measured = { width, height };
+            // It was heading for where the tile used to be.
+            if (closing.current) {
+                closing.current = false;
+                close(false);
+                return;
+            }
             interrupt();
             view.current = { ...AT_REST };
             draw();
@@ -551,5 +691,5 @@ export const useViewerGestures = (options: Options) => {
         // Bound again if the viewer went from having no photo to having one.
     }, [itemId === undefined]);
 
-    return { turn };
+    return { turn, close };
 };

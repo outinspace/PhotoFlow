@@ -25,6 +25,8 @@ interface Props {
     onMoveNext?: Function;
     onMovePrevious?: Function;
     onClose?: Function;
+    // The tile a photo came from, scrolled into view, which it goes back to when it is closed.
+    findTile?: (itemId: number) => HTMLElement | null;
     // Fired when the photo on screen has been deleted, restored or taken out of the
     // album, so the caller can move on to another one.
     onItemRemoved?: () => void;
@@ -44,7 +46,7 @@ const buttonClasses = 'flex-none pointer-events-auto cursor-pointer';
 const fadeClasses = (isHidden: boolean) =>
     `will-change-[opacity] transition-opacity duration-300 ${isHidden ? 'opacity-0 [&_button]:pointer-events-none' : ''}`;
 
-const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, onItemRemoved, readonly }: Props) => {
+const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, onClose, findTile, onItemRemoved, readonly }: Props) => {
     const [showInfoSheet, setShowInfoSheet] = useState(false);
     const [showActionMenu, setShowActionMenu] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -85,7 +87,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     const hasNext = !!onMoveNext && itemIndex < items.length - 1;
     const isLivePhoto = item?.type === 'live-photo';
 
-    const { turn } = useViewerGestures({
+    const { turn, close } = useViewerGestures({
         containerRef,
         stageRef,
         rowRef,
@@ -97,6 +99,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
             direction === 1 ? onMoveNext?.() : onMovePrevious?.();
         },
         onClose: onClose ? () => onClose() : undefined,
+        findTile: findTile && item ? () => findTile(item.itemId) : undefined,
         // A slideshow shows and hides them by itself.
         onTap: () => {
             if (!slideshow) setControlsDismissed(dismissed => !dismissed);
@@ -107,7 +110,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
     useKeyBindings([
         { cmd: ['ArrowLeft'], callback: () => turn(-1, photoAnimationsEnabled) },
         { cmd: ['ArrowRight'], callback: () => turn(1, photoAnimationsEnabled) },
-        { cmd: ['Escape'], callback: () => onClose?.() }
+        { cmd: ['Escape'], callback: () => close(photoAnimationsEnabled) }
     ], [onMovePrevious, onMoveNext, onClose, photoAnimationsEnabled]);
 
     const startSlideshow = async () => {
@@ -261,7 +264,7 @@ const ItemPreview = ({ items, itemIndex, albumId, onMovePrevious, onMoveNext, on
                 <div className='flex items-start gap-3 p-3'>
                     {onClose && (
                         <div className={`flex flex-none ${controlsClasses}`}>
-                            <button onClick={() => onClose()} className={buttonClasses} title='Close' aria-label='Close'>
+                            <button onClick={() => close(photoAnimationsEnabled)} className={buttonClasses} title='Close' aria-label='Close'>
                                 <Xmark height={30} width={30} className='text-shadow' />
                             </button>
                         </div>
