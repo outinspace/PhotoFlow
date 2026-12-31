@@ -14,6 +14,7 @@ import { DeleteItemsModal } from './delete.items.modal';
 import { GridGesture, GridLayout, useGridLayout } from './use.grid.layout';
 import { anchorScrollTop, computeAnchor, useGridAnchor, flushGridAnchor } from './use.grid.anchor';
 import { useGridPinch } from './use.grid.pinch';
+import { useDragSelection } from './use.drag.selection';
 import { useItemSelection } from './use.item.selection';
 import { itemIdAfterRemoval, readPreviewItemId, usePreviewItem } from './use.preview.item';
 import { prefetchOrder, setTilesToPrefetch } from '../common/tile.loader';
@@ -39,7 +40,6 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
     const [filterBarVisible, setFilterBarVisible] = useState(false);
     const [selectModeEnabled, setSelectModeEnabled] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
-    const clickTimerRef = useRef<number | null>(null);
 
     const { filterProps, filteredItems } = useFilterBar(allItems, enableUrlPersistence);
     const items = disableFilteringSorting ? allItems : filteredItems;
@@ -102,13 +102,29 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
         enableUrlPersistence
     });
 
+    const { selectedItems, selectedItemsById, toggleItemSelection, selectRange, resetSelection } = useItemSelection(items);
+
+    // What was selected when the drag began, which the drag adds to.
+    const selectionBeforeDragRef = useRef(selectedItemsById);
+    const { isDragging, shouldIgnoreClick } = useDragSelection({
+        scrollContainerRef,
+        layout,
+        itemCount: items.length,
+        onStart: index => {
+            selectionBeforeDragRef.current = selectedItemsById;
+            setSelectModeEnabled(true);
+            selectRange(selectedItemsById, index, index);
+        },
+        onRange: (startIndex, endIndex) => selectRange(selectionBeforeDragRef.current, startIndex, endIndex)
+    });
+
     useGridPinch({
         scrollContainerRef,
         contentRef: rowsRef,
         layout,
         itemCount: items.length,
         setGesture,
-        enabled: !disablePinch && previewItemIndex === null
+        enabled: !disablePinch && !isDragging && previewItemIndex === null
     });
 
     const zoomTo = (targetColumns: number) => {
@@ -128,7 +144,6 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
     const sort = disableFilteringSorting ? 'capture-date' : filterProps.filters.sort;
     const formattedRange = formatVisibleRange(items, layout, sort);
 
-    const { selectedItems, selectedItemsById, toggleItemSelection, resetSelection } = useItemSelection(items);
     const [showActionMenu, setShowActionMenu] = useState(false);
 
     const selectedBytes = useMemo(() => {
@@ -152,25 +167,16 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
     selectModeEnabledRef.current = selectModeEnabled;
 
     const handleItemClick = useCallback((item: Item, isDoubleClick: boolean) => {
-        if (clickTimerRef.current) {
-            clearTimeout(clickTimerRef.current);
-            clickTimerRef.current = null;
-            // Handle double click - start selection mode
-            setSelectModeEnabled(true);
-            toggleItemSelection(item, false);
-        } else if (selectModeEnabledRef.current) {
-            // Already in selection mode, handle selection immediately
+        if (shouldIgnoreClick()) return;
+
+        if (selectModeEnabledRef.current) {
             toggleItemSelection(item, isDoubleClick);
         } else {
-            // Set timer for single click to handle preview
-            clickTimerRef.current = window.setTimeout(() => {
-                clickTimerRef.current = null;
-                // Before the photo adds its history entry, which is the one closing it leaves.
-                flushGridAnchor();
-                setPreviewItemId(item.itemId);
-            }, 250); // 250ms delay to detect double click
+            // Before the photo adds its history entry, which is the one closing it leaves.
+            flushGridAnchor();
+            setPreviewItemId(item.itemId);
         }
-    }, [toggleItemSelection, setPreviewItemId]);
+    }, [shouldIgnoreClick, toggleItemSelection, setPreviewItemId]);
 
     const closeSelectionMode = () => {
         resetSelection();
@@ -178,14 +184,6 @@ const ItemGrid = ({ items: allItems, albumId, readonly, disableFilteringSorting,
         setShowActionMenu(false);
         setSelectModeEnabled(false);
     }
-
-    useEffect(() => {
-        return () => {
-            if (clickTimerRef.current) {
-                clearTimeout(clickTimerRef.current);
-            }
-        };
-    }, []);
 
     const handleReturnToTopClick = (event: React.MouseEvent<HTMLDivElement>) => {
         const threshold = 30; // pixels from the top

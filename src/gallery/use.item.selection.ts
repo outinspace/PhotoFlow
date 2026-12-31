@@ -68,6 +68,20 @@ export function useItemSelection(allItems: Item[]) {
         }
     }, []);
 
+    // Everything between two positions, on top of what was selected before the drag began,
+    // so dragging back again lets go of what was only passed over.
+    const selectRange = useCallback((before: Record<number, Item>, startIndex: number, endIndex: number) => {
+        const allItems = allItemsRef.current;
+        const next = { ...before };
+        for (const item of allItems.slice(Math.min(startIndex, endIndex), Math.max(startIndex, endIndex) + 1)) {
+            next[item.itemId] = item;
+        }
+
+        lastLastSelectedItem.current = lastSelectedItem.current;
+        lastSelectedItem.current = allItems[endIndex] ?? null;
+        setSelectedItemsById(next);
+    }, []);
+
     const resetSelection = useCallback(() => {
         setSelectedItemsById({});
     }, []);
@@ -76,6 +90,7 @@ export function useItemSelection(allItems: Item[]) {
         selectedItems,
         selectedItemsById,
         toggleItemSelection,
+        selectRange,
         resetSelection
     }
 }
