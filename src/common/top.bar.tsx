@@ -23,25 +23,29 @@ export const TopBar = ({ title, rightButtons, onTitleClick, hideBack }: Props) =
     return (
         // Sticky so a page that scrolls its whole body keeps the bar. Most pages put
         // it outside their scrolling element instead, where this is simply inert.
-        <div className='sticky top-0 z-10 flex justify-between items-center bg-white px-2 py-1 min-h-14 border-b border-slate-200'>
-            {!hideBack && (
-                <button
-                    className='hover:bg-slate-200 rounded p-2 cursor-pointer'
-                    onClick={() => history.go(-1)}
-                    title='Back'
-                    aria-label='Back'
-                >
-                    <ArrowLeft className='size-6 text-sky-500' />
-                </button>
-            )}
+        //
+        // The sides are equally wide whatever they hold, and never narrower than one
+        // button, which is what keeps the title in the middle of the screen.
+        <div className='sticky top-0 z-10 grid grid-cols-[1fr_minmax(0,auto)_1fr] gap-x-2 items-center bg-white px-2 py-1 min-h-14 border-b border-slate-200'>
+            <div className='flex min-w-10'>
+                {!hideBack && (
+                    <button
+                        className='hover:bg-slate-200 rounded p-2 cursor-pointer'
+                        onClick={() => history.go(-1)}
+                        title='Back'
+                        aria-label='Back'
+                    >
+                        <ArrowLeft className='size-6 text-sky-500' />
+                    </button>
+                )}
+            </div>
             <div
-                className='font-bold text-slate-900 truncate text-ellipsis'
-                style={{ maxWidth: '50%' }}
+                className='font-bold text-slate-900 truncate'
                 onClick={() => onTitleClick?.()}
             >
                 {title}
             </div>
-            <div className='flex'>
+            <div className='flex min-w-10 justify-end'>
                 {rightButtons?.map((btn, i) => (
                     // Beside the button, not inside it: a tap in a menu would bubble up
                     // to the button and open the menu again as it closed.
